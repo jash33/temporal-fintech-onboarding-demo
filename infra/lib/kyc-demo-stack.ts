@@ -44,9 +44,16 @@ export class KycDemoStack extends cdk.Stack {
       version: eks.KubernetesVersion.V1_35,
       vpc,
       defaultCapacityType: eks.DefaultCapacityType.NODEGROUP,
-      defaultCapacity: 2,
-      defaultCapacityInstance: new ec2.InstanceType(arm ? 't4g.medium' : 't3.medium'),
+      defaultCapacity: 0,
       kubectlProviderOptions: { kubectlLayer: new KubectlV35Layer(this, 'Kubectl') },
+    });
+    // The default node group uses AL2 AMIs, which EKS rejects above Kubernetes 1.32.
+    cluster.addNodegroupCapacity('Workers', {
+      instanceTypes: [new ec2.InstanceType(arm ? 't4g.medium' : 't3.medium')],
+      amiType: arm ? eks.NodegroupAmiType.AL2023_ARM_64_STANDARD : eks.NodegroupAmiType.AL2023_X86_64_STANDARD,
+      minSize: 2,
+      desiredSize: 2,
+      maxSize: 2,
     });
     if (props.adminPrincipalArn) {
       cluster.grantAccess('Admin', props.adminPrincipalArn, [
