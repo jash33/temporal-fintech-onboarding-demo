@@ -12,6 +12,8 @@ WORKDIR /app
 ENV NODE_ENV=production \
     WORKFLOW_BUNDLE_DIR=/app/build/bundles \
     NODE_OPTIONS=--enable-source-maps
+# The Temporal Core SDK loads TLS roots from the OS store; slim images ship none.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/build ./build
