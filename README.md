@@ -21,7 +21,6 @@ The only difference is configuration: `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE` a
 | `src/activities.ts` | Every side effect, each idempotent: `ON CONFLICT DO NOTHING`, a vendor idempotency key, an account keyed on application ID, and audit rows keyed on run + activity ID. |
 | `src/worker.ts` | Worker setup. Its identity is the pod name, so the Temporal UI shows which pod ran each task. |
 | `infra/lib/kyc-demo-stack.ts` | VPC, EKS, RDS, the worker image and Deployment, and IRSA access to two secrets. |
-| `test/onboarding.test.ts` | 9 end-to-end tests against a real dev server, including a replay test that catches an unsafe deploy. |
 
 ---
 
@@ -35,7 +34,6 @@ npm run db          # Postgres in docker
 npm run server      # terminal 1: Temporal dev server, UI at http://localhost:8233
 npm run worker      # terminal 2: the worker (restart it to pick up code changes)
 npm run cli -- start a-100 "Risky Rita"   # terminal 3: drive it
-npm test            # 9 end-to-end tests (needs `npm run db`)
 ```
 
 ## 2. Deploy to AWS (Temporal Cloud + EKS)
@@ -117,5 +115,5 @@ Same namespace and UI, with a laptop worker and local Postgres. Start new applic
 * **Reviewer decisions are an Update with a validator, not a Signal.** The reviewer UI gets a synchronous accept or reject. Bad or duplicate decisions never reach history.
 * **Timers model the SLA directly.** No decision in 2 days escalates the review, and no decision 5 days after that expires the application. No cron job sweeps for stuck rows.
 * **Audit uses two layers.** Temporal history is the operational record. The append-only `audit_log` table in Postgres is the long-retention compliance record, because Temporal Cloud keeps closed histories for at most 90 days.
-* **Policy values are data, and policy steps are code.** Thresholds are loaded at decision time and stamped with a policy version. A new step ships behind `patched()`, and a replay test in CI proves it is safe.
+* **Policy values are data, and policy steps are code.** Thresholds are loaded at decision time and stamped with a policy version. A new step ships behind `patched()`, so runs that already passed that point replay the old path.
 * **No secrets in manifests.** Pods read the Temporal API key and the database credentials from Secrets Manager through an IAM role bound to their service account.

@@ -64,7 +64,7 @@ export class Onboarding {
     private readonly input: OnboardingInput,
     // Demo-only switch so we can run "the code before the policy change" and
     // "the code after" side by side. In real life this is two git commits.
-    private readonly opts: { policyChangeDeployed: boolean; skipPatch?: boolean } = { policyChangeDeployed: true },
+    private readonly opts: { policyChangeDeployed: boolean } = { policyChangeDeployed: true },
   ) {
     this.t = { ...DEFAULT_TIMEOUTS, ...input.timeouts };
     this.state = { applicationId: input.application.applicationId, status: 'SUBMITTED', audit: [] };
@@ -169,7 +169,6 @@ export class Onboarding {
    */
   private policyChangeApplies(): boolean {
     if (!this.opts.policyChangeDeployed) return false;
-    if (this.opts.skipPatch) return true; // the naive change: see workflows-unsafe-change.ts
     return wf.patched(EDD_POLICY_PATCH);
   }
 

@@ -1,6 +1,5 @@
 node_modules
 infra
-test
 build
 dist
 *.db

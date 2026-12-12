@@ -37,7 +37,7 @@ export const DEFAULT_TIMEOUTS: Timeouts = {
 
 export interface OnboardingInput {
   application: Application;
-  timeouts?: Partial<Timeouts>; // lets the demo/tests shrink days to seconds
+  timeouts?: Partial<Timeouts>; // lets the demo shrink days to seconds
 }
 
 export interface KycResult {
