@@ -1,0 +1,22 @@
+{
+  "name": "kyc-demo-infra",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit",
+    "synth": "cdk synth",
+    "diff": "cdk diff",
+    "deploy": "cdk deploy",
+    "destroy": "cdk destroy"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "aws-cdk": "2.1150.0",
+    "tsx": "^4",
+    "typescript": "~5.9"
+  },
+  "dependencies": {
+    "@aws-cdk/lambda-layer-kubectl-v35": "^2.2.2",
+    "aws-cdk-lib": "2.279.0",
+    "constructs": "^10"
+  }
+}

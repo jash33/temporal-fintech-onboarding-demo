@@ -1,0 +1,8 @@
+node_modules/
+build/
+dist/
+*.db
+*.db-*
+infra/node_modules/
+infra/cdk.out/
+.env

@@ -1,0 +1,11 @@
+# Local Postgres for the fake Northwind systems. Temporal itself runs with
+# `npm run server` (the Temporal CLI dev server), the way most Temporal demos do.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: northwind
+    ports:
+      - "5432:5432"

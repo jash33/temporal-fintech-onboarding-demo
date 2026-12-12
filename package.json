@@ -1,0 +1,40 @@
+{
+  "name": "northwind-kyc-onboarding-demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Thin Temporal demo: fintech onboarding and KYC as one durable workflow (TypeScript SDK).",
+  "scripts": {
+    "db": "docker compose up -d postgres",
+    "server": "temporal server start-dev --db-filename temporal-dev.db --search-attribute OnboardingStatus=Keyword --search-attribute PolicyVersion=Keyword",
+    "worker": "tsx src/worker.ts",
+    "worker:pre-policy-change": "tsx src/worker.ts --pre-policy-change",
+    "cli": "tsx src/cli.ts",
+    "test": "node --test --import tsx test/onboarding.test.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json && tsx src/bundle.ts build/bundles",
+    "cloud:pods": "kubectl -n kyc get pods -o wide",
+    "cloud:logs": "kubectl -n kyc logs -l app=kyc-worker -f --prefix --tail=20",
+    "cloud:cli": "kubectl -n kyc exec deploy/kyc-worker -- node build/cli.js",
+    "cloud:kill-pod": "kubectl -n kyc delete pod $(kubectl -n kyc get pods -l app=kyc-worker -o jsonpath='{.items[0].metadata.name}') --grace-period=0 --force",
+    "cloud:deploy-policy-change": "kubectl -n kyc set env deploy/kyc-worker PRE_POLICY_CHANGE=false && kubectl -n kyc rollout status deploy/kyc-worker",
+    "cloud:reset-policy-change": "kubectl -n kyc set env deploy/kyc-worker PRE_POLICY_CHANGE=true && kubectl -n kyc rollout status deploy/kyc-worker",
+    "worker:cloud-fallback": "tsx --env-file=.env src/worker.ts",
+    "cli:cloud-fallback": "tsx --env-file=.env src/cli.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-secrets-manager": "^3.1189.0",
+    "@temporalio/activity": "1.28.0",
+    "@temporalio/client": "1.28.0",
+    "@temporalio/common": "1.28.0",
+    "@temporalio/worker": "1.28.0",
+    "@temporalio/workflow": "1.28.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@temporalio/testing": "1.28.0",
+    "@types/node": "^22",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4",
+    "typescript": "~5.9"
+  }
+}
