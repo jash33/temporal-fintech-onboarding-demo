@@ -14,7 +14,7 @@
     "cloud:pods": "kubectl -n kyc get pods -o wide",
     "cloud:logs": "kubectl -n kyc logs -l app=kyc-worker -f --prefix --tail=20",
     "cloud:cli": "kubectl -n kyc exec deploy/kyc-worker -- node build/cli.js",
-    "cloud:kill-pod": "kubectl -n kyc delete pod $(kubectl -n kyc get pods -l app=kyc-worker -o jsonpath='{.items[0].metadata.name}') --grace-period=0 --force",
+    "cloud:kill-pod": "node scripts/kill-pod.mjs",
     "cloud:deploy-policy-change": "kubectl -n kyc set env deploy/kyc-worker PRE_POLICY_CHANGE=false && kubectl -n kyc rollout status deploy/kyc-worker",
     "cloud:reset-policy-change": "kubectl -n kyc set env deploy/kyc-worker PRE_POLICY_CHANGE=true && kubectl -n kyc rollout status deploy/kyc-worker",
     "worker:cloud-fallback": "tsx --env-file=.env src/worker.ts",
