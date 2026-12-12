@@ -4,7 +4,7 @@ import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@tempo
 import { connectionOptions, temporalConfig } from './connection';
 import { FakeSystems } from './fake-systems';
 import { loadSecretsIntoEnv } from './secrets';
-import { getState, submitReview } from './onboarding';
+import { getState, kycCompleted, submitReview } from './onboarding';
 import { ONBOARDING_STATUS, TASK_QUEUE, workflowIdFor, type OnboardingInput, type OnboardingResult } from './shared';
 
 const usage = `Usage:
@@ -14,6 +14,8 @@ const usage = `Usage:
   npm run cli -- result <applicationId>
   npm run cli -- list [STATUS]              e.g. list AWAITING_REVIEW
   npm run cli -- vendor down|up             simulate a KYC vendor outage
+  npm run cli -- vendor webhook <applicationId> [--lost]   vendor finishes the check and calls our webhook
+                                            (--lost: it finishes, but the webhook never arrives)
   npm run cli -- policy <version> <reviewThreshold>`;
 
 async function main() {
@@ -37,7 +39,7 @@ async function run(
   opt: (name: string) => string | undefined,
   sys: FakeSystems,
 ) {
-  if (cmd === 'vendor') {
+  if (cmd === 'vendor' && args[0] !== 'webhook') {
     await sys.setVendorDown(args[0] === 'down');
     return console.log(`KYC vendor is now ${args[0] === 'down' ? 'DOWN (503s)' : 'UP'}`);
   }
@@ -58,7 +60,7 @@ async function run(
       if (!flag('--missing-docs')) await sys.uploadDocuments(applicationId, documentIds);
       const input: OnboardingInput = {
         application: { applicationId, applicantName, country: opt('--country') ?? 'GB', documentIds },
-        timeouts: flag('--fast') ? { reviewSla: '45 seconds', reviewDeadline: '2 minutes', kycGiveUpAfter: '2 minutes' } : undefined,
+        timeouts: flag('--fast') ? { reviewSla: '45 seconds', reviewDeadline: '2 minutes', kycGiveUpAfter: '2 minutes', kycResultDeadline: '1 minute' } : undefined,
       };
       try {
         const handle = await client.workflow.start('onboardingWorkflow', {
@@ -86,6 +88,24 @@ async function run(
       } catch (err) {
         console.log(`Rejected: ${(err as Error).cause ? ((err as Error).cause as Error).message : (err as Error).message}`);
       }
+      break;
+    }
+    case 'vendor': {
+      // Stands in for the webhook endpoint the vendor calls: look up the check,
+      // forward it to the workflow as a Signal, return 200. Same as sending the
+      // kycCompleted Signal from the Temporal UI with {"checkId": "..."}.
+      const workflowId = workflowIdFor(args[1]);
+      const checkId = await sys.completeKycCheck(workflowId);
+      if (!checkId) {
+        console.log(`No KYC check submitted for ${args[1]} yet`);
+        break;
+      }
+      if (flag('--lost')) {
+        console.log(`Vendor finished check ${checkId}, but its webhook was lost. The workflow will poll at its deadline.`);
+        break;
+      }
+      await client.workflow.getHandle(workflowId).signal(kycCompleted, { checkId });
+      console.log(`Webhook delivered: check ${checkId} completed -> ${workflowId}`);
       break;
     }
     case 'status': {

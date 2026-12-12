@@ -4,7 +4,7 @@
 import { ApplicationFailure, Context, log } from '@temporalio/activity';
 import { randomUUID } from 'node:crypto';
 import { FakeSystems } from './fake-systems';
-import type { Application, KycResult, Policy, Status } from './shared';
+import type { Application, KycCheck, KycResult, Policy, Status } from './shared';
 
 export function createActivities(sys: FakeSystems = new FakeSystems()) {
   return {
@@ -47,11 +47,13 @@ export function createActivities(sys: FakeSystems = new FakeSystems()) {
     },
 
     /**
-     * Document store + KYC vendor. Two kinds of failure, handled differently:
+     * Document store + KYC vendor: create the check. Returns at once with the
+     * vendor's check ID; the result comes later via webhook (see
+     * fetchKycResult). Two kinds of failure, handled differently:
      *  - documents missing  -> non-retryable business error (retrying won't help)
      *  - vendor 5xx/timeout -> plain error, Temporal retries with backoff
      */
-    async runKycCheck(app: Application): Promise<KycResult> {
+    async submitKycCheck(app: Application): Promise<KycCheck> {
       const { attempt } = Context.current().info;
       const workflowExecution = Context.current().info.workflowExecution!;
       const stored = await sys.count('documents', app.applicationId);
@@ -65,28 +67,49 @@ export function createActivities(sys: FakeSystems = new FakeSystems()) {
         log.warn('KYC vendor unavailable', { attempt });
         throw new Error('KYC vendor returned 503 Service Unavailable');
       }
-      // Idempotency key sent to the vendor: one KYC check per onboarding.
-      // Real vendors (Onfido, Persona, Alloy...) accept a key like this; if
-      // ours didn't, we'd look up "existing check for this applicant" first.
+      // Idempotency key sent to the vendor: one KYC check per onboarding, however
+      // often this activity is retried. Real vendors accept a client reference
+      // like this; if ours didn't, we'd look up "existing check for this
+      // applicant" before creating one.
       const idempotencyKey = `${workflowExecution.workflowId}:kyc`;
-      const [existing] = await sys.query<{ vendor_reference: string; risk_score: number; flags: string }>(
-        'UPDATE kyc_requests SET calls = calls + 1 WHERE idempotency_key = $1 RETURNING vendor_reference, risk_score, flags',
-        [idempotencyKey],
-      );
-      if (existing) {
-        return { vendorReference: existing.vendor_reference, riskScore: existing.risk_score, flags: JSON.parse(existing.flags) };
-      }
       // Fake scoring so the demo is deterministic: "risky" in the name -> high risk.
       const riskScore = /risky/i.test(app.applicantName) ? 72 : 18;
       const flags = ['IR', 'KP', 'SY'].includes(app.country) ? ['SANCTIONED_JURISDICTION'] : [];
-      const vendorReference = `kyc_${randomUUID().slice(0, 8)}`;
-      await sys.query(
-        `INSERT INTO kyc_requests (idempotency_key, vendor_reference, risk_score, flags) VALUES ($1, $2, $3, $4)
-         ON CONFLICT DO NOTHING`,
-        [idempotencyKey, vendorReference, riskScore, JSON.stringify(flags)],
+      const [row] = await sys.query<{ vendor_reference: string }>(
+        `INSERT INTO kyc_requests (idempotency_key, vendor_reference, risk_score, flags, workflow_id, submitted_at)
+         VALUES ($1, $2, $3, $4, $5, now())
+         ON CONFLICT (idempotency_key) DO UPDATE SET calls = kyc_requests.calls + 1
+         RETURNING vendor_reference`,
+        [idempotencyKey, `kyc_${randomUUID().slice(0, 8)}`, riskScore, JSON.stringify(flags), workflowExecution.workflowId],
       );
-      log.info('KYC check complete', { attempt, riskScore });
-      return { vendorReference, riskScore, flags };
+      log.info('KYC check submitted', { attempt, checkId: row.vendor_reference });
+      return { checkId: row.vendor_reference };
+    },
+
+    /**
+     * KYC vendor: fetch a check's result. Called after the "check completed"
+     * webhook arrives, or once as a fallback if it never does.
+     *  - after a webhook, a not-ready result is a vendor glitch: throw, so
+     *    Temporal retries until it's there
+     *  - on the fallback poll, not ready means "still working": return null
+     * The mock vendor finishes a check when `vendor webhook` is run, or on its
+     * own VENDOR_PROCESSING_SECONDS after submission (default 5), which is what
+     * makes a webhook sent from the Temporal UI work too.
+     */
+    async fetchKycResult(checkId: string, afterWebhook: boolean): Promise<KycResult | null> {
+      if (await sys.vendorIsDown()) throw new Error('KYC vendor returned 503 Service Unavailable');
+      const [row] = await sys.query<{ risk_score: number; flags: string; done: boolean }>(
+        `SELECT risk_score, flags,
+                completed_at IS NOT NULL OR now() - submitted_at >= make_interval(secs => $2) AS done
+           FROM kyc_requests WHERE vendor_reference = $1`,
+        [checkId, Number(process.env.VENDOR_PROCESSING_SECONDS ?? 5)],
+      );
+      if (!row) throw ApplicationFailure.nonRetryable(`Unknown KYC check ${checkId}`, 'UnknownCheck');
+      if (!row.done) {
+        if (afterWebhook) throw new Error(`Vendor says check ${checkId} is complete but its result isn't ready yet`);
+        return null;
+      }
+      return { vendorReference: checkId, riskScore: row.risk_score, flags: JSON.parse(row.flags) };
     },
 
     /** Compliance review queue: one row per application, however often we retry. */

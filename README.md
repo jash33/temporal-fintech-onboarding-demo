@@ -34,6 +34,7 @@ npm run db          # Postgres in docker
 npm run server      # terminal 1: Temporal dev server, UI at http://localhost:8233
 npm run worker      # terminal 2: the worker (restart it to pick up code changes)
 npm run cli -- start a-100 "Risky Rita"   # terminal 3: drive it
+npm run cli -- vendor webhook a-100        # the vendor calls back
 ```
 
 ## 2. Deploy to AWS (Temporal Cloud + EKS)
@@ -69,39 +70,51 @@ npm run cloud:pods       # from the repo root: two kyc-worker pods, Running
 
 ## 3. Demo script (~8 min, against the cloud)
 
+One happy path and one failure path, then the policy change held back for the panel's follow-up.
 The CLI runs *inside* a worker pod (`npm run cloud:cli -- …` is `kubectl exec`), because RDS is private.
 Keep the Temporal Cloud UI open on the namespace.
 
-**Act 1: happy path + human in the loop (3 min)**
+The KYC vendor is **asynchronous**, like real ones (Onfido, Sumsub, Persona): the workflow creates a check,
+then waits durably for the vendor's "check completed" webhook, fetches the result, and polls once if the
+webhook never comes. In the demo you play the vendor: `vendor webhook <id>` finishes the check and calls
+the webhook. You can also send it from the Temporal UI: **Send Signal** `kycCompleted` with
+`{"checkId": "kyc_…"}` (the check ID is in the workflow's history). The mock vendor finishes a check
+on its own after 5 seconds (`VENDOR_PROCESSING_SECONDS`), so a UI webhook works on its own.
+
+**Act 1: happy path with a human in the loop (4 min)**
 ```bash
-npm run cloud:cli -- start a-100 "Risky Rita"     # risk 72 >= 40 -> manual review
-npm run cloud:cli -- start a-100 "Risky Rita"     # duplicate submit -> ignored
-npm run cloud:cli -- start a-101 "Larry Low"      # risk 18 -> auto-approved, ACTIVE
-npm run cloud:cli -- list AWAITING_REVIEW         # operator view (Search Attributes)
+npm run cloud:cli -- start a-100 "Risky Rita"     # KYC_PENDING: check created, waiting on the vendor
+npm run cloud:cli -- start a-103 "Risky Ravi"     # leave this one in review for the follow-up
+npm run cloud:cli -- vendor webhook a-100         # vendor calls back: risk 72 >= 40 -> AWAITING_REVIEW
+npm run cloud:cli -- vendor webhook a-103
+npm run cloud:cli -- review a-100 approve "" "ok"             # validator rejects: reviewerId required
+npm run cloud:cli -- review a-100 approve amy "Docs verified" # -> ACTIVE
 npm run cloud:cli -- status a-100                 # Query: live state + audit trail
 ```
-UI: open `onboarding-a-100`. It is waiting on a durable timer, and no pod is holding it.
+UI: a-100 waiting on the vendor, then on the reviewer. No pod is holding it either time.
 
-**Act 2: failure and recovery (2 min). Pick one or both.**
+**Act 2: failure and recovery (3 min)**
 ```bash
-# Kill a worker pod mid-onboarding
-npm run cloud:cli -- vendor down                   # makes KYC retry, so the run is mid-flight
-npm run cloud:cli -- start a-102 "Olivia Outage"
+npm run cloud:cli -- vendor down                   # vendor API returns 503s
+npm run cloud:cli -- start a-102 "Olivia Outage"  # creating the check retries with backoff
 npm run cloud:kill-pod && npm run cloud:pods      # Kubernetes replaces the pod
-npm run cloud:cli -- vendor up                     # next retry succeeds on whichever pod is alive
+npm run cloud:cli -- vendor up                     # next retry creates the check on whichever pod is alive
+npm run cloud:cli -- vendor webhook a-102
 npm run cloud:cli -- status a-102
 ```
-UI: in a-102's history, the activity attempts show different worker identities (pod names), with no lost progress.
+UI: a-102's retries and the vendor's error, then completion after the pod died. Nothing lost, nothing run twice.
 
-**Act 3: the policy change lands while a-100 is in review (3 min)**
+**Held for the follow-up: the policy change lands while a-103 is in review (2 min)**
 ```bash
 npm run cloud:deploy-policy-change                # rolling update: new pods run the new code
-npm run cloud:cli -- review a-100 approve "" "ok"           # validator rejects: reviewerId required
-npm run cloud:cli -- review a-100 approve amy "Docs verified"
-npm run cloud:cli -- status a-100                 # ENHANCED_DUE_DILIGENCE ran before activation
-npm run cloud:cli -- policy 2026-12-v2 30         # threshold change = data, no deploy
+npm run cloud:cli -- review a-103 approve amy "Docs verified"
+npm run cloud:cli -- status a-103                 # ENHANCED_DUE_DILIGENCE ran before activation
 ```
-UI: the `core_patch` marker in a-100's history is where the new code took over.
+UI: the `core_patch` marker in a-103's history is where the new code took over.
+
+**Extra, if asked "what if the webhook never arrives?"** `start a-104 "Larry Lost" --fast`, then
+`vendor webhook a-104 --lost`. After its 1-minute deadline the workflow asks the vendor directly and carries on.
+
 Reset for the next rehearsal with `npm run cloud:reset-policy-change`, and use new application IDs.
 
 **Fallback if the cluster misbehaves.** Copy `.env.example` to `.env`, fill in the Temporal Cloud values, then run
@@ -111,7 +124,8 @@ Same namespace and UI, with a laptop worker and local Postgres. Start new applic
 ## Design decisions baked into the code
 
 * **One workflow per application, and the workflow ID is the application ID.** Double-submits are rejected by the server (`REJECT_DUPLICATE`).
-* **Retries are set per dependency, not globally.** Internal systems retry until they're back. The KYC vendor retries with backoff for a bounded window (6 h by default), then the application goes to a human instead of failing. Missing documents is a non-retryable business error.
+* **Retries are set per dependency, not globally.** Internal systems retry until they're back. Calls to the KYC vendor's API retry with backoff for a bounded window (6 h by default), then the application goes to a human instead of failing. Missing documents is a non-retryable business error.
+* **The KYC vendor is asynchronous.** Create the check (idempotency key `workflowId:kyc`), then wait durably for its webhook, which arrives as a Signal: Temporal stores it even if every worker is down. Fetch the result from the vendor API; if no webhook within 24 h, poll once, then hand to a human.
 * **Reviewer decisions are an Update with a validator, not a Signal.** The reviewer UI gets a synchronous accept or reject. Bad or duplicate decisions never reach history.
 * **Timers model the SLA directly.** No decision in 2 days escalates the review, and no decision 5 days after that expires the application. No cron job sweeps for stuck rows.
 * **Audit uses two layers.** Temporal history is the operational record. The append-only `audit_log` table in Postgres is the long-retention compliance record, because Temporal Cloud keeps closed histories for at most 90 days.

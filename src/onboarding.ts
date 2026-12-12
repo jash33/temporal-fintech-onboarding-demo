@@ -12,6 +12,7 @@ import {
   ONBOARDING_STATUS,
   POLICY_VERSION,
   type KycResult,
+  type KycWebhook,
   type OnboardingInput,
   type OnboardingResult,
   type OnboardingState,
@@ -27,6 +28,11 @@ import {
 export const submitReview = wf.defineUpdate<string, [ReviewDecision]>('submitReview');
 // Query: read-only, never written to history. Powers "where is my application?"
 export const getState = wf.defineQuery<OnboardingState>('getState');
+// Signal (not Update) for the KYC vendor's webhook: the webhook handler just
+// needs Temporal to durably accept it and return 200 to the vendor. A Signal is
+// stored in history even if every worker is down at that moment, so a webhook
+// that lands mid-outage is never lost.
+export const kycCompleted = wf.defineSignal<[KycWebhook]>('kycCompleted');
 
 // ---- Activity options: one retry policy per dependency, chosen on purpose ----
 // Internal systems (Postgres, review queue, account service): retry with
@@ -37,9 +43,9 @@ const internal = wf.proxyActivities<OnboardingActivities>({
   retry: { initialInterval: '1 second', backoffCoefficient: 2, maximumInterval: '1 minute' },
 });
 
-// External KYC vendor: retry with longer backoff, but give up after a bounded
-// window and fall back to a human. MissingDocuments is a business error, so
-// retrying it would be pointless.
+// External KYC vendor API (create a check, fetch a result): retry with longer
+// backoff, but give up after a bounded window and fall back to a human.
+// MissingDocuments is a business error, so retrying it would be pointless.
 const kycVendor = (giveUpAfter: Timeouts['kycGiveUpAfter']) =>
   wf.proxyActivities<OnboardingActivities>({
     startToCloseTimeout: '30 seconds',
@@ -48,7 +54,7 @@ const kycVendor = (giveUpAfter: Timeouts['kycGiveUpAfter']) =>
       initialInterval: '2 seconds',
       backoffCoefficient: 2,
       maximumInterval: '5 minutes',
-      nonRetryableErrorTypes: ['MissingDocuments'],
+      nonRetryableErrorTypes: ['MissingDocuments', 'UnknownCheck'],
     },
   });
 
@@ -59,6 +65,8 @@ export class Onboarding {
   private readonly t: Timeouts;
   private readonly state: OnboardingState;
   private decision?: ReviewDecision;
+  private kycCheckId?: string;
+  private readonly kycWebhooks = new Set<string>();
 
   constructor(
     private readonly input: OnboardingInput,
@@ -70,6 +78,11 @@ export class Onboarding {
     this.state = { applicationId: input.application.applicationId, status: 'SUBMITTED', audit: [] };
 
     wf.setHandler(getState, () => this.state);
+    // Remember every "check completed" webhook. A stray or duplicate one for
+    // another check is harmless: the wait below only looks for our check ID.
+    wf.setHandler(kycCompleted, (w) => {
+      if (w?.checkId) this.kycWebhooks.add(w.checkId);
+    });
     wf.setHandler(
       submitReview,
       (d) => {
@@ -96,13 +109,25 @@ export class Onboarding {
     await internal.recordApplication(app);
     await this.transition('SUBMITTED', 'Application received from signup service');
 
-    // ---- 1. KYC checks ----------------------------------------------------
-    await this.transition('KYC_CHECKING', 'Submitted to KYC vendor');
+    // ---- 1. KYC checks (asynchronous vendor) --------------------------------
+    await this.transition('KYC_CHECKING', 'Submitting to KYC vendor');
     let kyc: KycResult | undefined;
     let reviewReason: string | undefined;
+    const vendor = kycVendor(this.t.kycGiveUpAfter);
     try {
-      kyc = await kycVendor(this.t.kycGiveUpAfter).runKycCheck(app);
-      this.state.riskScore = kyc.riskScore;
+      const { checkId } = await vendor.submitKycCheck(app);
+      this.kycCheckId = checkId;
+      await this.transition('KYC_PENDING', `Vendor check ${checkId} created; waiting for its webhook (up to ${this.t.kycResultDeadline})`);
+
+      // A durable wait on an external system: no pod is held while the vendor works.
+      const webhookArrived = await wf.condition(() => this.kycWebhooks.has(checkId), this.t.kycResultDeadline);
+      if (!webhookArrived) {
+        await this.transition('KYC_PENDING', `No webhook within ${this.t.kycResultDeadline}; asking the vendor directly`);
+      }
+      // The webhook only says "done"; the result itself comes from the vendor API.
+      kyc = (await vendor.fetchKycResult(checkId, webhookArrived)) ?? undefined;
+      if (kyc) this.state.riskScore = kyc.riskScore;
+      else reviewReason = `Vendor check ${checkId} still not finished after ${this.t.kycResultDeadline}; manual identity verification needed`;
     } catch (err) {
       if (isActivityError(err, 'MissingDocuments')) {
         return this.finish('REJECTED', `KYC could not start: ${(err as ActivityFailure).cause?.message}`);

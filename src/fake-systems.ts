@@ -20,10 +20,13 @@ const SCHEMA = `
   -- Document store (signup uploads here before onboarding starts)
   CREATE TABLE IF NOT EXISTS documents (
     document_id TEXT PRIMARY KEY, application_id TEXT);
-  -- KYC vendor side: dedupes on the idempotency key we send
+  -- KYC vendor side: one check per idempotency key we send
   CREATE TABLE IF NOT EXISTS kyc_requests (
     idempotency_key TEXT PRIMARY KEY, vendor_reference TEXT,
     risk_score INTEGER, flags TEXT, calls INTEGER DEFAULT 1);
+  ALTER TABLE kyc_requests ADD COLUMN IF NOT EXISTS workflow_id TEXT;
+  ALTER TABLE kyc_requests ADD COLUMN IF NOT EXISTS submitted_at TIMESTAMPTZ DEFAULT now();
+  ALTER TABLE kyc_requests ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
   -- Demo control: is the fake KYC vendor up? (shared by every worker pod)
   CREATE TABLE IF NOT EXISTS vendor_status (
     id INTEGER PRIMARY KEY CHECK (id = 1), down BOOLEAN NOT NULL);
@@ -76,6 +79,15 @@ export class FakeSystems {
   async vendorIsDown(): Promise<boolean> {
     const [row] = await this.query<{ down: boolean }>('SELECT down FROM vendor_status WHERE id = 1');
     return row?.down ?? false;
+  }
+
+  /** Mock vendor finishes the check it holds for a workflow. Returns its check ID. */
+  async completeKycCheck(workflowId: string): Promise<string | undefined> {
+    const [row] = await this.query<{ vendor_reference: string }>(
+      'UPDATE kyc_requests SET completed_at = COALESCE(completed_at, now()) WHERE workflow_id = $1 RETURNING vendor_reference',
+      [workflowId],
+    );
+    return row?.vendor_reference;
   }
 
   async setVendorDown(down: boolean) {

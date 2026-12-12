@@ -26,18 +26,35 @@ export interface Application {
 export interface Timeouts {
   reviewSla: Duration; // escalate if no reviewer decision by then
   reviewDeadline: Duration; // after escalation, expire the application
-  kycGiveUpAfter: Duration; // stop retrying the vendor, hand to a human
+  kycGiveUpAfter: Duration; // stop retrying vendor API calls, hand to a human
+  kycResultDeadline: Duration; // how long to wait for the vendor's webhook before polling once
 }
 
 export const DEFAULT_TIMEOUTS: Timeouts = {
   reviewSla: '2 days',
   reviewDeadline: '5 days',
   kycGiveUpAfter: '6 hours',
+  // Most checks finish in minutes; ones the vendor's own analysts review can take
+  // hours. After this, we stop waiting for the webhook and ask the vendor once.
+  kycResultDeadline: '24 hours',
 };
 
 export interface OnboardingInput {
   application: Application;
   timeouts?: Partial<Timeouts>; // lets the demo shrink days to seconds
+}
+
+// KYC vendors are asynchronous: you create a check and get its ID back at once,
+// and the vendor calls your webhook when the result is ready (often minutes,
+// sometimes hours). The webhook only says "check X is done"; you then fetch the
+// result from the vendor's API, which is how Onfido, Sumsub and Persona work.
+export interface KycCheck {
+  checkId: string;
+}
+
+/** Body of the vendor's "check completed" webhook, forwarded to the workflow as a Signal. */
+export interface KycWebhook {
+  checkId: string;
 }
 
 export interface KycResult {
@@ -62,6 +79,7 @@ export interface ReviewDecision {
 export type Status =
   | 'SUBMITTED'
   | 'KYC_CHECKING'
+  | 'KYC_PENDING'
   | 'AWAITING_REVIEW'
   | 'REVIEW_ESCALATED'
   | 'APPROVED'
