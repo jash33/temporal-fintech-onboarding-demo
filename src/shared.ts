@@ -5,12 +5,17 @@ import { defineSearchAttributeKey, SearchAttributeType, type Duration } from '@t
 export const TASK_QUEUE = 'kyc-onboarding';
 
 // One workflow per application. The application ID *is* the idempotency key for
-// "start onboarding": a double-submit from the signup service can't create a
-// second onboarding run (see cli.ts, workflowIdReusePolicy).
+// "start onboarding": Temporal never runs two open workflows with the same ID,
+// and REJECT_DUPLICATE (cli.ts) also refuses a new run after the first one
+// closes, for as long as that closed run is within the namespace's retention
+// period. Past retention, the keyed writes in activities.ts (one account per
+// application ID) are the backstop.
 export const workflowIdFor = (applicationId: string) => `onboarding-${applicationId}`;
 
 // Custom Search Attributes = the operator's "where is everyone?" index.
 // e.g. temporal workflow list --query 'OnboardingStatus="REVIEW_ESCALATED"'
+// They must be registered on the namespace first (see README). Typed keys mean
+// the workflow and the CLI can't disagree on a name or type.
 export const ONBOARDING_STATUS = defineSearchAttributeKey('OnboardingStatus', SearchAttributeType.KEYWORD);
 export const POLICY_VERSION = defineSearchAttributeKey('PolicyVersion', SearchAttributeType.KEYWORD);
 

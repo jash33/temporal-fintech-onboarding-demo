@@ -119,7 +119,7 @@ Same namespace and UI, with a laptop worker and local Postgres. Start new applic
 
 ## Design decisions baked into the code
 
-- **One workflow per application, and the workflow ID is the application ID.** Double-submits are rejected by the server (`REJECT_DUPLICATE`).
+- **One workflow per application, and the workflow ID is the application ID.** Double-submits are rejected by the server (`REJECT_DUPLICATE`, enforced for as long as the closed run is within the namespace retention period; one-account-per-application in Postgres backs it up after that).
 - **Retries are set per dependency, not globally.** Internal systems retry until they're back. Calls to the KYC vendor's API retry with backoff for a bounded window (6 h by default), then the application goes to a human instead of failing. Missing documents is a non-retryable business error.
 - **The KYC vendor is asynchronous.** Create the check (idempotency key `workflowId:kyc`), then wait durably for its webhook, which arrives as a Signal: Temporal stores it even if every worker is down. Fetch the result from the vendor API; if no webhook within 24 h, poll once, then hand to a human.
 - **Reviewer decisions are an Update with a validator, not a Signal.** The reviewer UI gets a synchronous accept or reject. Bad or duplicate decisions never reach history.

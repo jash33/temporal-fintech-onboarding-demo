@@ -66,7 +66,8 @@ async function run(
         const handle = await client.workflow.start('onboardingWorkflow', {
           taskQueue: TASK_QUEUE,
           workflowId: workflowIdFor(applicationId),
-          // A second submit of the same application is rejected, even after the first one finishes.
+          // While a run is open, a second start with the same ID always fails.
+          // REJECT_DUPLICATE extends that to closed runs, within the retention period.
           workflowIdReusePolicy: 'REJECT_DUPLICATE',
           args: [input],
         });
@@ -81,6 +82,8 @@ async function run(
       const [applicationId, decision, reviewerId, ...reason] = args;
       const handle = client.workflow.getHandle(workflowIdFor(applicationId));
       try {
+        // Waits until the workflow has run the validator and the handler. A
+        // validator rejection comes back as WorkflowUpdateFailedError.
         const msg = await handle.executeUpdate(submitReview, {
           args: [{ reviewerId, decision: decision.toUpperCase() as 'APPROVE' | 'REJECT', reason: reason.join(' ') }],
         });
@@ -104,11 +107,14 @@ async function run(
         console.log(`Vendor finished check ${checkId}, but its webhook was lost. The workflow will poll at its deadline.`);
         break;
       }
+      // Returns as soon as the server has written the Signal to history; it
+      // doesn't wait for a worker.
       await client.workflow.getHandle(workflowId).signal(kycCompleted, { checkId });
       console.log(`Webhook delivered: check ${checkId} completed -> ${workflowId}`);
       break;
     }
     case 'status': {
+      // Query: answered from the workflow's in-memory state by a worker.
       const s = await client.workflow.getHandle(workflowIdFor(args[0])).query(getState);
       console.log(`${s.applicationId}  status=${s.status}  policy=${s.policyVersion ?? '-'}  risk=${s.riskScore ?? '-'}`);
       console.table(s.audit);
@@ -120,6 +126,8 @@ async function run(
       break;
     }
     case 'list': {
+      // Visibility query over search attributes. Eventually consistent: a status
+      // change can take a moment to show up here, unlike the Query above.
       const query = args[0] ? `OnboardingStatus = "${args[0]}"` : `WorkflowType = "onboardingWorkflow"`;
       console.log(`Visibility query: ${query}`);
       for await (const wf of client.workflow.list({ query })) {

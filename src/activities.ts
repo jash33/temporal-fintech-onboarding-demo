@@ -1,6 +1,9 @@
 // Activities = every side effect. Each one is written to be safe to run more
 // than once, because a worker can crash after the side effect but before
 // Temporal records the result, and then Temporal will retry it.
+// Activities are plain Node code: unlike workflow code they can do I/O and be
+// non-deterministic. Retry policy and timeouts are set by the caller
+// (proxyActivities in onboarding.ts), not here.
 import { ApplicationFailure, Context, log } from '@temporalio/activity';
 import { randomUUID } from 'node:crypto';
 import { FakeSystems } from './fake-systems';

@@ -1,6 +1,8 @@
 // Where to find Temporal. Locally: the dev server on localhost:7233.
 // In the cloud: a Temporal Cloud namespace, authenticated with an API key
-// (TLS is on whenever an API key is set).
+// (TLS is on whenever an API key is set). For Cloud, TEMPORAL_NAMESPACE is
+// "<namespace>.<account>" and TEMPORAL_ADDRESS is the namespace endpoint
+// "<namespace>.<account>.tmprl.cloud:7233".
 export interface TemporalConfig {
   address: string;
   namespace: string;
