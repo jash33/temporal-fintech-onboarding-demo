@@ -4,14 +4,14 @@ One workflow, `onboardingWorkflow`: **application submitted → KYC checks → m
 TypeScript SDK 1.28. The KYC vendor, document store, review queue and account service are faked as tables in
 one Postgres database (`src/fake-systems.ts`).
 
-The same code runs two ways:
+The demo runs in the cloud:
 
 | | Temporal | Workers | Postgres |
 |---|---|---|---|
-| **Local dev** | `temporal server start-dev` on localhost:7233 | `npm run worker` in a terminal | docker compose |
 | **Demo day (AWS)** | Temporal Cloud namespace | 2 pods on EKS (`infra/`, CDK) | RDS |
+| **Fallback (laptop)** | the same Temporal Cloud namespace | `npm run worker:cloud-fallback` | docker compose |
 
-The only difference is configuration: `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE` and an API key (`src/connection.ts`).
+The fallback reads the same Temporal Cloud settings from `.env` (see `.env.example` and `src/connection.ts`).
 
 ## What to look at (in this order)
 
@@ -24,26 +24,15 @@ The only difference is configuration: `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE` a
 
 ---
 
-## 1. Local development (VS Code)
+## 1. Deploy to AWS (Temporal Cloud + EKS)
 
-Prereqs: Node 22, Docker Desktop, the Temporal CLI (`brew install temporal`).
-
-```bash
-npm install
-npm run db          # Postgres in docker
-npm run server      # terminal 1: Temporal dev server, UI at http://localhost:8233
-npm run worker      # terminal 2: the worker (restart it to pick up code changes)
-npm run cli -- start a-100 "Risky Rita"   # terminal 3: drive it
-npm run cli -- vendor webhook a-100        # the vendor calls back
-```
-
-## 2. Deploy to AWS (Temporal Cloud + EKS)
-
-Prereqs: a Temporal Cloud namespace with **API key** auth, Docker Desktop running (CDK builds the image),
+Prereqs: Node 22, a Temporal Cloud namespace with **API key** auth, Docker Desktop running (CDK builds the image),
 `kubectl`, and AWS credentials. Roughly $6/day while it is up: EKS control plane, 2 × t4g.medium, 1 NAT gateway,
 and a db.t4g.micro. Run `npm run destroy` in `infra/` when you're done.
 
 ```bash
+npm install              # repo root, once: the cloud:* scripts run from here
+
 # 1. Store the Temporal Cloud API key in Secrets Manager (never in code or CloudFormation)
 aws secretsmanager create-secret --name kyc-demo/temporal-api-key --secret-string '<your api key>'
 
@@ -68,7 +57,7 @@ npm run cloud:pods       # from the repo root: two kyc-worker pods, Running
 * **Intel Mac?** Add `-c nodeArch=x86_64` so the image and nodes are amd64.
 * **Pods start on the pre-policy-change code** (`PRE_POLICY_CHANGE=true`), ready for act 3 below.
 
-## 3. Demo script (~8 min, against the cloud)
+## 2. Demo script (~8 min, against the cloud)
 
 One happy path and one failure path, then the policy change held back for the panel's follow-up.
 The CLI runs *inside* a worker pod (`npm run cloud:cli -- …` is `kubectl exec`), because RDS is private.

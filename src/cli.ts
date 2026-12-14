@@ -8,15 +8,15 @@ import { getState, kycCompleted, submitReview } from './onboarding';
 import { ONBOARDING_STATUS, TASK_QUEUE, workflowIdFor, type OnboardingInput, type OnboardingResult } from './shared';
 
 const usage = `Usage:
-  npm run cli -- start <applicationId> "<name>" [--country GB] [--fast] [--missing-docs]
-  npm run cli -- review <applicationId> approve|reject <reviewerId> "<reason>"
-  npm run cli -- status <applicationId>
-  npm run cli -- result <applicationId>
-  npm run cli -- list [STATUS]              e.g. list AWAITING_REVIEW
-  npm run cli -- vendor down|up             simulate a KYC vendor outage
-  npm run cli -- vendor webhook <applicationId> [--lost]   vendor finishes the check and calls our webhook
+  npm run cloud:cli -- start <applicationId> "<name>" [--country GB] [--fast] [--missing-docs]
+  npm run cloud:cli -- review <applicationId> approve|reject <reviewerId> "<reason>"
+  npm run cloud:cli -- status <applicationId>
+  npm run cloud:cli -- result <applicationId>
+  npm run cloud:cli -- list [STATUS]              e.g. list AWAITING_REVIEW
+  npm run cloud:cli -- vendor down|up             simulate a KYC vendor outage
+  npm run cloud:cli -- vendor webhook <applicationId> [--lost]   vendor finishes the check and calls our webhook
                                             (--lost: it finishes, but the webhook never arrives)
-  npm run cli -- policy <version> <reviewThreshold>`;
+  npm run cloud:cli -- policy <version> <reviewThreshold>`;
 
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
