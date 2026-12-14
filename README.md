@@ -32,16 +32,15 @@ and a db.t4g.micro. Run `npm run destroy` in `infra/` when you're done.
 
 ```bash
 npm install              # repo root, once: the cloud:* scripts run from here
+cp .env.example .env     # then set TEMPORAL_NAMESPACE and CDK_ADMIN_PRINCIPAL_ARN (CDK_NODE_ARCH=x86_64 on an Intel Mac)
 
 # 1. Store the Temporal Cloud API key in Secrets Manager (never in code or CloudFormation)
 aws secretsmanager create-secret --name kyc-demo/temporal-api-key --secret-string '<your api key>'
 
-# 2. Deploy (about 20 minutes, mostly EKS)
+# 2. Deploy (about 20 minutes, mostly EKS). Settings come from the repo-root .env.
 cd infra && npm install
 npx cdk bootstrap        # once per account/region, skip if already done
-npx cdk deploy \
-  -c temporalNamespace=<namespace>.<account-id> \
-  -c adminPrincipalArn=<your IAM user or role ARN>
+npm run deploy           # a -c flag still overrides .env, e.g. npm run deploy -- -c nodeArch=x86_64
 
 # 3. Point kubectl at the cluster (the command is also a stack output)
 aws eks update-kubeconfig --region us-east-1 --name kyc-onboarding-demo
@@ -52,9 +51,9 @@ npm run cloud:pods       # from the repo root: two kyc-worker pods, Running
   namespace. Add them in the Cloud UI when you manage the namespace, or with
   `temporal cloud namespace search-attribute create --namespace <ns>.<acct> --name OnboardingStatus --type Keyword`
   (needs the Temporal Cloud CLI extension).
-* **`adminPrincipalArn`** is what lets *your* kubectl in. For an SSO user, use the role ARN
+* **`CDK_ADMIN_PRINCIPAL_ARN`** is what lets *your* kubectl in. For an SSO user, use the role ARN
   (`arn:aws:iam::<acct>:role/<RoleName>`), not the `assumed-role/...` session ARN that `aws sts get-caller-identity` prints.
-* **Intel Mac?** Add `-c nodeArch=x86_64` so the image and nodes are amd64.
+* **Intel Mac?** Set `CDK_NODE_ARCH=x86_64` so the image and nodes are amd64.
 * **Pods start on the pre-policy-change code** (`PRE_POLICY_CHANGE=true`), ready for act 3 below.
 
 ## 2. Demo script (~8 min, against the cloud)

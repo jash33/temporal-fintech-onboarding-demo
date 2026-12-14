@@ -6,7 +6,7 @@
     "synth": "cdk synth",
     "diff": "cdk diff",
     "deploy": "cdk deploy",
-    "destroy": "cdk destroy"
+    "destroy": "cdk destroy -c temporalNamespace=not-needed-for-destroy"
   },
   "devDependencies": {
     "@types/node": "^22",

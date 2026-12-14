@@ -1,10 +1,6 @@
 {
   "app": "npx tsx bin/app.ts",
   "context": {
-    "temporalAddress": "",
-    "temporalNamespace": "REPLACE_ME.ACCOUNT_ID",
-    "temporalApiKeySecretName": "kyc-demo/temporal-api-key",
-    "adminPrincipalArn": "",
-    "nodeArch": "arm64"
+    "temporalApiKeySecretName": "kyc-demo/temporal-api-key"
   }
 }
