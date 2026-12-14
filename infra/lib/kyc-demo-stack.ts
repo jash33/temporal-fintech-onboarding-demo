@@ -121,8 +121,6 @@ export class KycDemoStack extends cdk.Stack {
                   { name: 'TEMPORAL_NAMESPACE', value: props.temporalNamespace },
                   { name: 'TEMPORAL_API_KEY_SECRET', value: props.temporalApiKeySecretName },
                   { name: 'DATABASE_SECRET', value: db.secret!.secretArn },
-                  // Flip to "false" with kubectl set env to "deploy" the policy change.
-                  { name: 'PRE_POLICY_CHANGE', value: 'true' },
                 ],
                 resources: { requests: { cpu: '250m', memory: '384Mi' }, limits: { memory: '768Mi' } },
               },

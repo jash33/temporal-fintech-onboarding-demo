@@ -9,8 +9,6 @@
     "cloud:pods": "kubectl -n kyc get pods -o wide",
     "cloud:cli": "kubectl -n kyc exec deploy/kyc-worker -- node build/cli.js",
     "cloud:kill-pod": "node scripts/kill-pod.mjs",
-    "cloud:deploy-policy-change": "kubectl -n kyc set env deploy/kyc-worker PRE_POLICY_CHANGE=false && kubectl -n kyc rollout status deploy/kyc-worker",
-    "cloud:reset-policy-change": "kubectl -n kyc set env deploy/kyc-worker PRE_POLICY_CHANGE=true && kubectl -n kyc rollout status deploy/kyc-worker",
     "worker:cloud-fallback": "tsx --env-file=.env src/worker.ts",
     "cli:cloud-fallback": "tsx --env-file=.env src/cli.ts"
   },
