@@ -1,5 +1,5 @@
-# Local Postgres for the fake Northwind systems. Temporal itself runs with
-# `npm run server` (the Temporal CLI dev server), the way most Temporal demos do.
+# Local Postgres for the fake Northwind systems, used only by the laptop
+# fallback worker (`npm run db`). Temporal itself is the Cloud namespace.
 services:
   postgres:
     image: postgres:16

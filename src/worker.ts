@@ -8,7 +8,7 @@ import { loadSecretsIntoEnv } from './secrets';
 import { TASK_QUEUE } from './shared';
 
 async function main() {
-  const prePolicyChange = process.argv.includes('--pre-policy-change') || process.env.PRE_POLICY_CHANGE === 'true';
+  const prePolicyChange = process.env.PRE_POLICY_CHANGE === 'true';
   await loadSecretsIntoEnv();
   const cfg = temporalConfig();
   const sys = new FakeSystems(process.env.DATABASE_URL);
@@ -21,7 +21,7 @@ async function main() {
     // Shows up in the Temporal UI on every task this worker ran. On EKS that is
     // the pod name, so you can see a task move to a new pod after a kill.
     identity: `${process.env.HOSTNAME ?? os.hostname()}@${prePolicyChange ? 'pre-policy-change' : 'current'}`,
-    // Prebuilt in the container image (npm run bundle); bundled on the fly in dev.
+    // Prebuilt in the container image (see Dockerfile); bundled on the fly on a laptop.
     ...(process.env.WORKFLOW_BUNDLE_DIR
       ? {
           workflowBundle: {

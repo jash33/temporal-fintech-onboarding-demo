@@ -1,5 +1,5 @@
 // Prebuilds the workflow bundles for the container image, so pods start fast
-// and run exactly the code that was reviewed. Usage: npm run bundle
+// and run exactly the code that was reviewed. Run by the Dockerfile.
 import { bundleWorkflowCode } from '@temporalio/worker';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';

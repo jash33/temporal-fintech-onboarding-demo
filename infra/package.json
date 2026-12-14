@@ -2,10 +2,6 @@
   "name": "kyc-demo-infra",
   "private": true,
   "scripts": {
-    "build": "tsc --noEmit",
-    "synth": "cdk synth",
-    "diff": "cdk diff",
-    "deploy": "cdk deploy",
     "destroy": "cdk destroy"
   },
   "devDependencies": {
