@@ -4,7 +4,8 @@
   "private": true,
   "description": "Thin Temporal demo: fintech onboarding and KYC as one durable workflow (TypeScript SDK).",
   "scripts": {
-    "db": "docker compose up -d postgres",
+    "db": "docker compose up -d --wait postgres",
+    "fallback": "npm run db && npm run worker:cloud-fallback",
     "cloud:pods": "kubectl -n kyc get pods -o wide",
     "cloud:cli": "kubectl -n kyc exec deploy/kyc-worker -- node build/cli.js",
     "cloud:kill-pod": "node scripts/kill-pod.mjs",

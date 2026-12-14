@@ -9,7 +9,7 @@ The demo runs in the cloud:
 |                       | Temporal                          | Workers                         | Postgres       |
 | --------------------- | --------------------------------- | ------------------------------- | -------------- |
 | **Demo day (AWS)**    | Temporal Cloud namespace          | 2 pods on EKS (`infra/`, CDK)   | RDS            |
-| **Fallback (laptop)** | the same Temporal Cloud namespace | `npm run worker:cloud-fallback` | docker compose |
+| **Fallback (laptop)** | the same Temporal Cloud namespace | `npm run fallback`              | docker compose |
 
 The fallback reads the same Temporal Cloud settings from `.env` (see `.env.example` and `src/connection.ts`).
 
@@ -111,8 +111,10 @@ UI: the `core_patch` marker in a-103's history is where the new code took over.
 
 Reset for the next rehearsal with `npm run cloud:reset-policy-change`, and use new application IDs.
 
-**Fallback if the cluster misbehaves.** Copy `.env.example` to `.env`, fill in the Temporal Cloud values, then run
-`npm run db`, `npm run worker:cloud-fallback` and `npm run cli:cloud-fallback -- start a-200 "Risky Rita"`.
+**Fallback if the cluster misbehaves.** Copy `.env.example` to `.env` and fill in the Temporal Cloud values ahead of time.
+On the day, with Docker Desktop running, one command switches over: `npm run fallback` starts the local Postgres
+(if it isn't up already), waits until it accepts connections, then starts the laptop worker. In a second terminal, use
+`npm run cli:cloud-fallback -- start a-200 "Risky Rita"` in place of `npm run cloud:cli -- …`.
 Same namespace and UI, with a laptop worker and local Postgres. Start new application IDs, because the RDS data isn't on your laptop.
 
 ## Design decisions baked into the code
