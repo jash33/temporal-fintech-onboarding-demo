@@ -1,22 +1,22 @@
-// Activities = every side effect. Each one is written to be safe to run more
-// than once, because a worker can crash after the side effect but before
-// Temporal records the result, and then Temporal will retry it.
-// Activities are plain Node code: unlike workflow code they can do I/O and be
-// non-deterministic. Retry policy and timeouts are set by the caller
-// (proxyActivities in onboarding.ts), not here.
-import { Context } from '@temporalio/activity';
-import { randomUUID } from 'node:crypto';
-import { FakeSystems } from './fake-systems';
-import type { Application, KycResult, Status } from './shared';
+// Retry policy and timeouts are set by the caller (proxyActivities in onboarding.ts), not here.
+import { Context } from "@temporalio/activity";
+import { randomUUID } from "node:crypto";
+import { FakeSystems } from "./fake-systems";
+import type { Application, KycResult, Status } from "./shared";
 
+/**
+ * Postgres: append to the compliance audit log. The idempotency key is the
+ * workflow run + activity ID, which stays the same across retries of this
+ * call, so a retry can never write a duplicate audit row.
+ */
 export function createActivities(sys: FakeSystems = new FakeSystems()) {
+  // all activites live in the returned object.
   return {
-    /**
-     * Postgres: append to the compliance audit log. The idempotency key is the
-     * workflow run + activity ID, which stays the same across retries of this
-     * call, so a retry can never write a duplicate audit row.
-     */
-    async recordTransition(applicationId: string, status: Status, detail: string): Promise<void> {
+    async recordTransition(
+      applicationId: string,
+      status: Status,
+      detail: string,
+    ): Promise<void> {
       const { activityId, workflowExecution } = Context.current().info;
       const key = `${workflowExecution!.workflowId}/${workflowExecution!.runId}/${activityId}`;
       await sys.query(
@@ -36,7 +36,10 @@ export function createActivities(sys: FakeSystems = new FakeSystems()) {
       const idempotencyKey = `${workflowId}:kyc`;
       // Fake scoring so the demo is deterministic: "risky" in the name -> high risk.
       const riskScore = /risky/i.test(app.applicantName) ? 72 : 18;
-      const [row] = await sys.query<{ vendor_reference: string; risk_score: number }>(
+      const [row] = await sys.query<{
+        vendor_reference: string;
+        risk_score: number;
+      }>(
         `INSERT INTO kyc_requests (idempotency_key, vendor_reference, risk_score)
          VALUES ($1, $2, $3)
          ON CONFLICT (idempotency_key) DO UPDATE SET calls = kyc_requests.calls + 1
@@ -47,7 +50,10 @@ export function createActivities(sys: FakeSystems = new FakeSystems()) {
     },
 
     /** Compliance review queue: one row per application, however often we retry. */
-    async enqueueForReview(applicationId: string, reason: string): Promise<void> {
+    async enqueueForReview(
+      applicationId: string,
+      reason: string,
+    ): Promise<void> {
       const { workflowId } = Context.current().info.workflowExecution!;
       await sys.query(
         `INSERT INTO review_queue (application_id, workflow_id, reason, created_at)
@@ -66,9 +72,10 @@ export function createActivities(sys: FakeSystems = new FakeSystems()) {
          ON CONFLICT DO NOTHING`,
         [applicationId, `acct_${randomUUID().slice(0, 8)}`],
       );
-      const [row] = await sys.query<{ account_id: string }>('SELECT account_id FROM accounts WHERE application_id = $1', [
-        applicationId,
-      ]);
+      const [row] = await sys.query<{ account_id: string }>(
+        "SELECT account_id FROM accounts WHERE application_id = $1",
+        [applicationId],
+      );
       return row.account_id;
     },
   };
