@@ -6,7 +6,7 @@
 // Nothing in here does I/O directly: every side effect is an activity.
 // The exported function's name is the workflow type: "onboardingWorkflow".
 import * as wf from '@temporalio/workflow';
-import type { OnboardingActivities } from './activities';
+import type * as activities from './activities';
 import {
   ONBOARDING_STATUS,
   REVIEW_SLA,
@@ -30,7 +30,7 @@ export const getState = wf.defineQuery<OnboardingState>('getState');
 // Every call retries with backoff until it succeeds (no max attempts), so an
 // outage pauses onboarding instead of failing it. If a pod dies mid-call, the
 // attempt times out after 30 s and Temporal retries it on a surviving pod.
-const acts = wf.proxyActivities<OnboardingActivities>({
+const acts = wf.proxyActivities<typeof activities>({
   startToCloseTimeout: '30 seconds',
   retry: { initialInterval: '1 second', backoffCoefficient: 2, maximumInterval: '1 minute' },
 });

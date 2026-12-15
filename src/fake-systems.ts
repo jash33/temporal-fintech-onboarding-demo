@@ -57,3 +57,9 @@ export class FakeSystems {
     return this.pool.end();
   }
 }
+
+// The one shared connection pool for this process. It is created on first use,
+// not at import time, because on EKS the worker reads DATABASE_URL from Secrets
+// Manager at startup, after this module has been imported.
+let shared: FakeSystems | undefined;
+export const db = () => (shared ??= new FakeSystems(process.env.DATABASE_URL));

@@ -32,15 +32,12 @@
 
       <!-- Reviewer queue: every onboarding in the last hour, from visibility -->
       <section class="wide">
-        <h2>Applications (last hour)</h2>
-        <div class="reviewer">
-          <label>Reviewer <input id="reviewerId" value="amy" /></label>
-          <label>Reason <input id="reason" value="Docs verified" /></label>
-        </div>
+        <h2>Approval queue (last hour)</h2>
+        <label>Reason for decision <input id="reason" value="Docs verified" /></label>
         <p id="review-result" class="note"></p>
         <table>
           <thead>
-            <tr><th>Application</th><th>Name</th><th>Onboarding status</th><th>Workflow</th><th></th></tr>
+            <tr><th>Application</th><th>Name</th><th>Status</th><th></th></tr>
           </thead>
           <tbody id="list"></tbody>
         </table>

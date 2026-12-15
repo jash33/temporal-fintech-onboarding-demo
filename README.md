@@ -70,14 +70,14 @@ on the laptop and open http://localhost:3000:
 npm run app              # builds the page (Vite), then starts the Hono server on port 3000
 ```
 
-Keep the Temporal Cloud UI open beside it (the link is in the page header). The page has three parts:
+Keep the Temporal Cloud UI open beside it (the "Ops view" link in the page header). The page has three parts:
 
 - **Apply for an account** starts a workflow. The page generates the application ID, and a fresh one when you type a
   new name.
 - **Status** shows the selected application, read with the `getState` Query once a second.
-- **Applications (last hour)** lists onboardings from Temporal's visibility store, with their `OnboardingStatus`.
+- **Approval queue (last hour)** lists onboardings from Temporal's visibility store, with their `OnboardingStatus`.
   Rows that are `AWAITING_REVIEW` get Approve and Reject buttons, which send the `submitReview` Update with the
-  reviewer and reason above the table. Click any row to show its status.
+  reason above the table. The reviewer is fixed as `amy`, as if she were signed in. Click any row to show its status.
 
 The mock KYC vendor scores any name containing "Risky" at 72, which is over the review threshold of 40, so those
 applications go to a human. Any other name scores 18 and is auto-approved.

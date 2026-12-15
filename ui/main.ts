@@ -14,11 +14,14 @@ function show(el: HTMLElement, data: { message?: string; error?: string }) {
 }
 
 let selected = ''; // the application whose status panel is showing
+// The signed-in reviewer. A real reviewer tool would take this from the login.
+const REVIEWER_ID = 'amy';
 
 // ---- Header: which namespace we're talking to --------------------------------
 api('/serverinfo').then((info) => {
   const a = $<HTMLAnchorElement>('server');
-  a.textContent = `${info.namespace} (open Temporal UI)`;
+  a.textContent = "Ops view ↗"; // the Temporal UI for this namespace, for the presenter
+  a.title = info.namespace;
   a.href = info.url;
 });
 
@@ -56,7 +59,7 @@ $('list').addEventListener('click', async (e) => {
     const data = await api('/submitReview', {
       applicationId,
       decision,
-      reviewerId: $<HTMLInputElement>('reviewerId').value.trim(),
+      reviewerId: REVIEWER_ID,
       reason: $<HTMLInputElement>('reason').value.trim(),
     });
     show($('review-result'), data);
@@ -74,7 +77,6 @@ async function refreshList() {
         <td>${esc(r.applicationId)}</td>
         <td>${esc(r.applicantName)}</td>
         <td><span class="badge ${esc(r.onboardingStatus)}">${esc(r.onboardingStatus)}</span></td>
-        <td>${esc(r.workflowStatus)}</td>
         <td>${
           r.onboardingStatus === 'AWAITING_REVIEW'
             ? '<button data-decision="APPROVE">Approve</button><button class="reject" data-decision="REJECT">Reject</button>'

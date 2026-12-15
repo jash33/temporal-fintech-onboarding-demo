@@ -60,10 +60,10 @@ async function main() {
         memo: { applicantName: app.applicantName },
       });
       // start() returns as soon as the server has recorded the start; it doesn't wait for the result.
-      return c.json({ workflowId, message: `Started ${workflowId}` });
+      return c.json({ workflowId, message: `Application ${app.applicationId} submitted` });
     } catch (err) {
       if (err instanceof WorkflowExecutionAlreadyStartedError) {
-        return c.json({ workflowId, message: `Already onboarding ${app.applicationId}: duplicate ignored` });
+        return c.json({ workflowId, message: `Application ${app.applicationId} was already submitted: duplicate ignored` });
       }
       return c.json({ error: messageOf(err) }, 500);
     }
