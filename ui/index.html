@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Northwind onboarding</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Northwind onboarding</h1>
+      <a id="server" target="_blank"></a>
+    </header>
+
+    <main>
+      <!-- Applicant: starts the workflow -->
+      <section>
+        <h2>Apply for an account</h2>
+        <form id="apply">
+          <label>Application ID <input name="applicationId" required /></label>
+          <label>Name <input name="applicantName" required placeholder='Try "Risky Rita"' /></label>
+          <button>Submit application</button>
+        </form>
+        <p id="apply-result" class="note"></p>
+      </section>
+
+      <!-- Live status of one application: the Query, polled every second -->
+      <section>
+        <h2>Status <span id="status-id" class="muted"></span></h2>
+        <p id="status" class="muted">Submit or pick an application.</p>
+        <table id="audit"></table>
+      </section>
+
+      <!-- Reviewer queue: every onboarding in the last hour, from visibility -->
+      <section class="wide">
+        <h2>Applications (last hour)</h2>
+        <div class="reviewer">
+          <label>Reviewer <input id="reviewerId" value="amy" /></label>
+          <label>Reason <input id="reason" value="Docs verified" /></label>
+        </div>
+        <p id="review-result" class="note"></p>
+        <table>
+          <thead>
+            <tr><th>Application</th><th>Name</th><th>Onboarding status</th><th>Workflow</th><th></th></tr>
+          </thead>
+          <tbody id="list"></tbody>
+        </table>
+      </section>
+    </main>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
