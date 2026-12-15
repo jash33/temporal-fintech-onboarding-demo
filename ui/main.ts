@@ -31,7 +31,6 @@ api('/serverinfo').then((info) => {
 const form = $<HTMLFormElement>('apply');
 const pick = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
 type Applicant = { applicationId: string; applicantName: string };
-let lastBatch: Applicant[] = [];
 
 function makeBatch(count: number): Applicant[] {
   // Every ID can be used once per namespace, so make IDs that won't repeat.
@@ -39,23 +38,20 @@ function makeBatch(count: number): Applicant[] {
   const stamp = Date.now().toString(36);
   return Array.from({ length: count }, (_, i) => ({
     applicationId: `a-${stamp}-${i + 1}${pick([...'0123456789abcdef'])}`,
-    applicantName: faker.person.fullName(),
+    applicantName: `${faker.person.firstName()} ${faker.person.lastName()}`,
   }));
 }
 
 async function submit(batch: Applicant[]) {
-  // Each start is its own call; Temporal rejects an ID that was already used.
+  // Each start is its own call.
   const results = await Promise.all(batch.map((a) => api('/runWorkflow', a)));
-  const dupes = results.filter((r) => /duplicate/.test(r.message ?? '')).length;
   const errors = results.filter((r) => r.error);
-  const started = batch.filter((_, i) => !results[i].error && !/duplicate/.test(results[i].message ?? ''));
+  const started = batch.filter((_, i) => !results[i].error);
   [...started].reverse().forEach((a) => remember({ ...a, onboardingStatus: "SUBMITTED" })); // show them right away, first on top
   if (started.length) selected = started[0].applicationId;
   show($('apply-result'), {
     error: errors.length ? errors.map((r) => r.error).join('; ') : undefined,
-    message: started.length
-      ? `Submitted ${started.length} applications`
-      : `${dupes} applications were already submitted: duplicates ignored`,
+    message: started.length ? `Submitted ${started.length} applications` : undefined,
   });
   renderList();
 }
@@ -66,13 +62,8 @@ count.addEventListener('input', () => ($('count-value').textContent = count.valu
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
-  lastBatch = makeBatch(Math.min(10, Math.max(1, Number(count.value) || 1)));
-  await submit(lastBatch);
-  $<HTMLButtonElement>('again').disabled = false;
+  await submit(makeBatch(Math.min(10, Math.max(1, Number(count.value) || 1))));
 });
-
-// Sends the same IDs again, to show Temporal ignoring the duplicates.
-$('again').addEventListener('click', () => submit(lastBatch));
 
 // ---- Reviewer: Approve / Reject send the Update --------------------------------
 // One click listener on the table body, so it survives the list re-rendering.
