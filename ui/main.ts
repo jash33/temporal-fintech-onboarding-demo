@@ -43,7 +43,12 @@ form.addEventListener('submit', async (e) => {
   const applicationId = form.applicationId.value.trim();
   const data = await api('/runWorkflow', { applicationId, applicantName: form.applicantName.value.trim() });
   show($('apply-result'), data);
-  if (!data.error) selected = submittedId = applicationId;
+  if (!data.error) {
+    selected = submittedId = applicationId;
+    // Show it right away; the list from Temporal can take a moment to include it.
+    if (!known.has(applicationId)) remember({ applicationId, applicantName: form.applicantName.value.trim(), onboardingStatus: 'SUBMITTED' });
+    renderList();
+  }
 });
 
 // ---- Reviewer: Approve / Reject send the Update --------------------------------
@@ -70,10 +75,28 @@ $('list').addEventListener('click', async (e) => {
 });
 
 // ---- Polling ----------------------------------------------------------------------
+// Temporal's list (visibility) is eventually consistent: for a second or two after
+// a change, a poll can miss a new application or return its previous status. So
+// the page keeps every application it has seen, and a status only ever moves forward.
+type Row = { applicationId: string; applicantName: string; onboardingStatus: string };
+const ORDER = ['SUBMITTED', 'KYC_CHECKING', 'AWAITING_REVIEW', 'APPROVED', 'ACTIVATING', 'ACTIVE', 'REJECTED', 'EXPIRED'];
+const known = new Map<string, Row>(); // newest first
+
+function remember(r: Row) {
+  const old = known.get(r.applicationId);
+  if (old && ORDER.indexOf(r.onboardingStatus) < ORDER.indexOf(old.onboardingStatus)) return; // stale read
+  if (old) Object.assign(old, r);
+  else {
+    const rest = [...known.entries()];
+    known.clear();
+    known.set(r.applicationId, r);
+    rest.forEach(([k, v]) => known.set(k, v));
+  }
+}
+
 let lastList = '';
-async function refreshList() {
-  const rows: any[] = await api('/listWorkflows');
-  const html = rows
+function renderList() {
+  const html = [...known.values()]
     .map(
       (r) => `<tr data-id="${esc(r.applicationId)}" class="${r.applicationId === selected ? 'selected' : ''}">
         <td>${esc(r.applicationId)}</td>
@@ -93,6 +116,11 @@ async function refreshList() {
   if (html !== lastList) $('list').innerHTML = lastList = html;
 }
 
+async function refreshList() {
+  const rows: Row[] = await api('/listWorkflows');
+  rows.reverse().forEach((r) => r.onboardingStatus && remember(r)); // oldest first, so the newest ends up on top
+}
+
 async function refreshStatus() {
   if (!selected) return;
   $('status-id').textContent = selected;
@@ -101,6 +129,9 @@ async function refreshStatus() {
     $('status').textContent = s.error;
     return;
   }
+  // The Query reads the workflow itself, so it is always current: use it for this row too.
+  const row = known.get(selected);
+  if (row) remember({ ...row, onboardingStatus: s.status });
   $('status').innerHTML = `<span class="badge ${esc(s.status)}">${esc(s.status)}</span>
     &nbsp; risk ${esc(s.riskScore ?? '-')} &nbsp; reviewer ${esc(s.reviewer ?? '-')}`;
   $('audit').innerHTML = s.audit
@@ -108,7 +139,10 @@ async function refreshStatus() {
     .join('');
 }
 
-setInterval(() => {
-  refreshList().catch(console.error);
-  refreshStatus().catch(console.error);
-}, 1000);
+// One poll at a time, so a slow response can never land after a newer one.
+async function poll() {
+  await Promise.all([refreshList(), refreshStatus()]).catch(console.error);
+  renderList();
+  setTimeout(poll, 1000);
+}
+poll();
