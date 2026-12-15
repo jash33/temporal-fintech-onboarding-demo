@@ -59,32 +59,32 @@ export async function onboardingWorkflow(app: Application): Promise<OnboardingRe
     },
   );
 
-  async function transition(status: Status, detail: string): Promise<void> {
+  // A status change lives only in workflow state: no activity, no status table.
+  // The Query serves it live, and the workflow history is the audit record.
+  function transition(status: Status, detail: string): void {
     state.status = status;
     // Date is safe here: in workflow code the SDK replaces it with the workflow
     // task's start time, which is recorded, so replay produces the same value.
     state.audit.push({ at: new Date().toISOString(), status, detail });
     // Search attribute upsert: indexed so operators can filter by status.
     wf.upsertSearchAttributes([{ key: ONBOARDING_STATUS, value: status }]);
-    // The long-retention audit record lives in Postgres (see activities.ts).
-    await acts.recordTransition(app.applicationId, status, detail);
   }
 
-  async function finish(status: 'ACTIVE' | 'REJECTED' | 'EXPIRED', detail: string, accountId?: string) {
-    await transition(status, detail);
+  function finish(status: 'ACTIVE' | 'REJECTED' | 'EXPIRED', detail: string, accountId?: string) {
+    transition(status, detail);
     return { applicationId: app.applicationId, outcome: status === 'ACTIVE' ? 'ACTIVATED' : status, accountId } as const;
   }
 
-  await transition('SUBMITTED', 'Application received from signup service');
+  transition('SUBMITTED', 'Application received from signup service');
 
   // ---- 1. KYC check --------------------------------------------------------
-  await transition('KYC_CHECKING', 'Submitting to KYC vendor');
+  transition('KYC_CHECKING', 'Submitting to KYC vendor');
   const kyc = await acts.runKycCheck(app);
   state.riskScore = kyc.riskScore;
 
   // ---- 2. Manual compliance review (human in the loop + durable timer) -----
   if (kyc.riskScore >= REVIEW_THRESHOLD) {
-    await transition('AWAITING_REVIEW', `Risk ${kyc.riskScore} >= threshold ${REVIEW_THRESHOLD}`);
+    transition('AWAITING_REVIEW', `Risk ${kyc.riskScore} >= threshold ${REVIEW_THRESHOLD}`);
     await acts.enqueueForReview(app.applicationId, `Risk ${kyc.riskScore}`);
 
     // A durable timer: this can wait 2 days with no worker holding anything.
@@ -93,13 +93,13 @@ export async function onboardingWorkflow(app: Application): Promise<OnboardingRe
       return finish('EXPIRED', `No reviewer decision within ${REVIEW_SLA}`);
     }
     if (decision!.decision === 'REJECT') return finish('REJECTED', `Rejected by ${decision!.reviewerId}: ${decision!.reason}`);
-    await transition('APPROVED', `Approved by ${decision!.reviewerId}: ${decision!.reason}`);
+    transition('APPROVED', `Approved by ${decision!.reviewerId}: ${decision!.reason}`);
   } else {
-    await transition('APPROVED', `Auto-approved: risk ${kyc.riskScore} < ${REVIEW_THRESHOLD}`);
+    transition('APPROVED', `Auto-approved: risk ${kyc.riskScore} < ${REVIEW_THRESHOLD}`);
   }
 
   // ---- 3. Activate ---------------------------------------------------------
-  await transition('ACTIVATING', 'Opening account');
+  transition('ACTIVATING', 'Opening account');
   const accountId = await acts.activateAccount(app.applicationId);
   return finish('ACTIVE', `Account ${accountId} opened`, accountId);
 }

@@ -2,30 +2,11 @@
 import { Context } from "@temporalio/activity";
 import { randomUUID } from "node:crypto";
 import { FakeSystems } from "./fake-systems";
-import type { Application, KycResult, Status } from "./shared";
+import type { Application, KycResult } from "./shared";
 
-/**
- * Postgres: append to the compliance audit log. The idempotency key is the
- * workflow run + activity ID, which stays the same across retries of this
- * call, so a retry can never write a duplicate audit row.
- */
 export function createActivities(sys: FakeSystems = new FakeSystems()) {
   // all activites live in the returned object.
   return {
-    async recordTransition(
-      applicationId: string,
-      status: Status,
-      detail: string,
-    ): Promise<void> {
-      const { activityId, workflowExecution } = Context.current().info;
-      const key = `${workflowExecution!.workflowId}/${workflowExecution!.runId}/${activityId}`;
-      await sys.query(
-        `INSERT INTO audit_log (idempotency_key, application_id, status, detail, at)
-         VALUES ($1, $2, $3, $4, now()) ON CONFLICT DO NOTHING`,
-        [key, applicationId, status, detail],
-      );
-    },
-
     /**
      * KYC vendor: run the check. We send an idempotency key, so however often
      * this activity is retried, the vendor runs one check per onboarding and
