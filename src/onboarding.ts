@@ -64,8 +64,6 @@ export async function onboardingWorkflow(app: Application): Promise<OnboardingRe
       validator: (d) => {
         if (state.status !== 'AWAITING_REVIEW') throw new Error(`Application is ${state.status}, not awaiting review`);
         if (decision) throw new Error(`Already decided by ${decision.reviewerId}`);
-        if (d.decision !== 'APPROVE' && d.decision !== 'REJECT') throw new Error('decision must be APPROVE or REJECT');
-        if (!d.reviewerId || !d.reason) throw new Error('reviewerId and reason are required for the audit trail');
       },
     },
   );
@@ -107,8 +105,8 @@ export async function onboardingWorkflow(app: Application): Promise<OnboardingRe
     if (!(await wf.condition(() => decision !== undefined, REVIEW_SLA))) {
       return finish('EXPIRED', `No reviewer decision within ${REVIEW_SLA}`);
     }
-    if (decision!.decision === 'REJECT') return finish('REJECTED', `Rejected by ${decision!.reviewerId}: ${decision!.reason}`);
-    transition('APPROVED', `Approved by ${decision!.reviewerId}: ${decision!.reason}`);
+    if (decision!.decision === 'REJECT') return finish('REJECTED', `Rejected by ${decision!.reviewerId}`);
+    transition('APPROVED', `Approved by ${decision!.reviewerId}`);
   } else {
     transition('APPROVED', `Auto-approved: risk ${kyc!.riskScore} < ${REVIEW_THRESHOLD}`);
   }

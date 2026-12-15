@@ -63,7 +63,6 @@ $('list').addEventListener('click', async (e) => {
       applicationId,
       decision,
       reviewerId: REVIEWER_ID,
-      reason: $<HTMLInputElement>('reason').value.trim(),
     });
     show($('review-result'), data);
   }
@@ -84,7 +83,7 @@ async function refreshList() {
           r.onboardingStatus === 'AWAITING_REVIEW'
             ? '<button data-decision="APPROVE">Approve</button><button class="reject" data-decision="REJECT">Reject</button>'
             : r.onboardingStatus === 'KYC_CHECKING'
-              ? '<button data-vendor="1">Vendor responds</button>'
+              ? '<button data-vendor="1">Trigger webhook response from vendor</button>'
               : ''
         }</td>
       </tr>`,

@@ -76,9 +76,9 @@ Keep the Temporal Cloud UI open beside it (the "Ops view" link in the page heade
   new name.
 - **Status** shows the selected application, read with the `getState` Query once a second.
 - **Approval queue (last hour)** lists onboardings from Temporal's visibility store, with their `OnboardingStatus`.
-  Rows waiting on the vendor (`KYC_CHECKING`) get a **Vendor responds** button, which plays the KYC vendor's webhook:
+  Rows waiting on the vendor (`KYC_CHECKING`) get a **Trigger webhook response from vendor** button, which plays the KYC vendor's webhook:
   the server sends the `kycCompleted` Signal with the result. Rows that are `AWAITING_REVIEW` get Approve and Reject buttons, which send the `submitReview` Update with the
-  reason above the table. The reviewer is fixed as `amy`, as if she were signed in. Click any row to show its status.
+  reviewer fixed as `amy`, as if she were signed in. Click any row to show its status.
 
 The KYC check is asynchronous, as with real vendors: the workflow submits it, then waits (for hours, in real life) until
 the vendor's webhook arrives. The mock vendor scores any name containing "Risky" at 72, which is over the review threshold of 40, so those
@@ -88,18 +88,16 @@ applications go to a human. Any other name scores 18 and is auto-approved.
 
 1. Apply as **Risky Rita**. Status goes to `KYC_CHECKING`: the check is submitted and the workflow waits for the vendor.
 2. Click Submit again without changing anything: "duplicate ignored". The workflow ID is the application ID.
-3. Click **Vendor responds**. Status goes to `AWAITING_REVIEW` with risk 72.
+3. Click **Trigger webhook response from vendor**. Status goes to `AWAITING_REVIEW` with risk 72.
 4. UI: filter on `OnboardingStatus = "AWAITING_REVIEW"` and point at the 2-day review timer. No worker is holding it.
-5. Clear **Reason** and click **Approve**. The validator rejects it at once, in red, and nothing is added to the
-   workflow's history.
-6. Fill in the reason and click **Approve**. The page shows "Recorded APPROVE by amy", and status moves to `ACTIVE`
+5. Click **Approve**. The page shows "Recorded APPROVE by amy", and status moves to `ACTIVE`
    with the audit trail.
 
 **Act 2: failure and recovery (3 min)**
 
 1. Apply as **Olivia**. She waits on the KYC vendor.
 2. In a terminal: `npm run cloud:kill-pod && npm run cloud:pods`. Kubernetes replaces the pod.
-3. Right away, click **Vendor responds**. The webhook is accepted even while a pod is down, because a Signal is stored
+3. Right away, click **Trigger webhook response from vendor**. The webhook is accepted even while a pod is down, because a Signal is stored
    durably by Temporal, not by a worker. She is auto-approved (risk 18) and goes to `ACTIVE`.
 4. UI: her history. The tasks after the kill ran on the surviving pod, and no finished step ran again.
 

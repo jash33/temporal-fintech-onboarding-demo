@@ -38,7 +38,6 @@ export const mockVendorScore = (applicantName: string) => (/risky/i.test(applica
 export interface ReviewDecision {
   reviewerId: string;
   decision: 'APPROVE' | 'REJECT';
-  reason: string;
 }
 
 export type Status =
