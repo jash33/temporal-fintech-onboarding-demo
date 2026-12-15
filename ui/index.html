@@ -12,29 +12,27 @@
     </header>
 
     <main>
-      <!-- Applicant: starts the workflow -->
+      <!-- Applicant: each click starts one workflow -->
       <section>
-        <h2>Submit applications</h2>
+        <h2>Generate Application</h2>
         <form id="apply">
-          <label>Applications: <strong id="count-value">4</strong>
-            <input id="count" type="range" min="1" max="10" value="4" />
-          </label>
-          <button>Submit batch</button>
+          <label>KYC score (0–100) <input id="score" type="number" min="0" max="100" value="18" required /></label>
+          <p class="muted">Scores of <span id="threshold">40</span> or above go to manual review.</p>
+          <button>Generate</button>
         </form>
-        <p class="muted">An application ID ending in 0, 9, a or b (about 1 in 4) gets a KYC score above the approval threshold.</p>
         <p id="apply-result" class="note"></p>
       </section>
 
       <!-- Live status of one application: the Query, polled every second -->
       <section>
-        <h2>Status <span id="status-id" class="muted"></span></h2>
+        <h2>Details <span id="status-id" class="muted"></span></h2>
         <p id="status" class="muted">Submit or pick an application.</p>
         <table id="audit"></table>
       </section>
 
       <!-- Reviewer queue: every onboarding in the last hour, from visibility -->
       <section class="wide">
-        <h2>Approval queue (last hour)</h2>
+        <h2>Submitted Applications (last hour)</h2>
         <p id="review-result" class="note"></p>
         <table>
           <thead>

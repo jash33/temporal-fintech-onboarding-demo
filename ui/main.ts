@@ -15,7 +15,7 @@ function show(el: HTMLElement, data: { message?: string; error?: string }) {
   el.className = `note ${data.error ? 'err' : 'ok'}`;
 }
 
-let selected = ''; // the application whose status panel is showing
+let selected = ''; // the application whose details are showing
 
 // ---- Header: which namespace we're talking to --------------------------------
 api('/serverinfo').then((info) => {
@@ -23,49 +23,33 @@ api('/serverinfo').then((info) => {
   a.textContent = "Ops view ↗"; // the Temporal UI for this namespace, for the presenter
   a.title = info.namespace;
   a.href = info.url;
+  $('threshold').textContent = info.reviewThreshold;
 });
 
-// ---- Applicants: start a batch of workflows -------------------------------------
-// One workflow per application. Names (from Faker) and IDs are made up here, in the
-// page: the randomness stays out of workflow code, which must be deterministic.
+// ---- Applicant: each click starts one workflow ----------------------------------
+// The name (from Faker) and the ID are made up here, in the page: randomness
+// stays out of workflow code, which must be deterministic. The typed score is
+// what the mock KYC vendor will return for this application.
 const form = $<HTMLFormElement>('apply');
-const pick = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
-type Applicant = { applicationId: string; applicantName: string };
-
-function makeBatch(count: number): Applicant[] {
-  // Every ID can be used once per namespace, so make IDs that won't repeat.
-  // The last character is a random hex digit: the mock KYC vendor flags 0, 9, a and b.
-  const stamp = Date.now().toString(36);
-  return Array.from({ length: count }, (_, i) => ({
-    applicationId: `a-${stamp}-${i + 1}${pick([...'0123456789abcdef'])}`,
-    applicantName: `${faker.person.firstName()} ${faker.person.lastName()}`,
-  }));
-}
-
-async function submit(batch: Applicant[]) {
-  // Each start is its own call.
-  const results = await Promise.all(batch.map((a) => api('/runWorkflow', a)));
-  const errors = results.filter((r) => r.error);
-  const started = batch.filter((_, i) => !results[i].error);
-  [...started].reverse().forEach((a) => remember({ ...a, onboardingStatus: "SUBMITTED" })); // show them right away, first on top
-  if (started.length) selected = started[0].applicationId;
-  show($('apply-result'), {
-    error: errors.length ? errors.map((r) => r.error).join('; ') : undefined,
-    message: started.length ? `Submitted ${started.length} applications` : undefined,
-  });
-  renderList();
-}
-
-// The slider's value, shown next to it.
-const count = $<HTMLInputElement>('count');
-count.addEventListener('input', () => ($('count-value').textContent = count.value));
+const score = $<HTMLInputElement>('score');
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
-  await submit(makeBatch(Math.min(10, Math.max(1, Number(count.value) || 1))));
+  const app = {
+    // Every ID can be used once per namespace, so make one that won't repeat.
+    applicationId: `a-${crypto.randomUUID().slice(0, 8)}`,
+    applicantName: `${faker.person.firstName()} ${faker.person.lastName()}`,
+    mockRiskScore: Number(score.value),
+  };
+  const data = await api('/runWorkflow', app);
+  show($('apply-result'), data);
+  if (data.error) return;
+  remember({ ...app, onboardingStatus: 'SUBMITTED' }); // show it right away, on top
+  selected = app.applicationId;
+  renderList();
 });
 
-// ---- Reviewer: Approve / Reject send the Update --------------------------------
+// ---- Reviewer: Approve / Reject send the Update ----------------------------------
 // One click listener on the table body, so it survives the list re-rendering.
 $('list').addEventListener('click', async (e) => {
   const target = e.target as HTMLElement;
@@ -73,13 +57,12 @@ $('list').addEventListener('click', async (e) => {
   if (!row) return;
   const applicationId = row.dataset.id!;
   const decision = target.dataset.decision; // APPROVE or REJECT, only on the buttons
-  if (target.dataset.vendor || decision) {
+  if (decision) {
     // Hide this row's buttons until its status moves on, so it can't be clicked twice.
     clicked.add(applicationId);
     renderList();
-    const data = target.dataset.vendor
-      ? await api('/kycWebhook', { applicationId }) // plays the KYC vendor: its webhook says the check is done
-      : await api('/submitReview', { applicationId, decision }); // synchronous: the handler's message, or the validator's error
+    // Synchronous: the handler's message, or the validator's error.
+    const data = await api('/submitReview', { applicationId, decision });
     show($('review-result'), data);
     if (data.error) clicked.delete(applicationId);
   }
@@ -121,9 +104,7 @@ function renderList() {
             ? '<span class="muted">Sending…</span>'
             : r.onboardingStatus === 'AWAITING_REVIEW'
             ? '<button data-decision="APPROVE">Approve</button><button class="reject" data-decision="REJECT">Reject</button>'
-            : r.onboardingStatus === 'KYC_CHECKING'
-              ? '<button data-vendor="1">Trigger webhook response from vendor</button>'
-              : ''
+            : ''
         }</td>
       </tr>`,
     )
