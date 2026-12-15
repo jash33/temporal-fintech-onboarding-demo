@@ -72,7 +72,7 @@ npm run app              # builds the page (Vite), then starts the Hono server o
 
 Keep the Temporal Cloud UI open beside it (the "Ops view" link in the page header). The page has three parts:
 
-- **Submit applications** starts a batch of 1 to 10 workflows, one per application, with generated names and IDs.
+- **Submit applications** has a slider for 1 to 10 and a **Submit batch** button: it starts one workflow per application, with names from Faker and generated IDs.
   **Submit same batch again** resends the same IDs, and Temporal ignores every one as a duplicate.
 - **Status** shows the selected application, read with the `getState` Query once a second.
 - **Approval queue (last hour)** lists onboardings from Temporal's visibility store, with their `OnboardingStatus`.

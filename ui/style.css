@@ -25,3 +25,4 @@ tbody tr:hover, tr.selected { background: #eef0ff; }
 .badge.ACTIVE { background: #d1fadf; }
 .badge.REJECTED, .badge.EXPIRED { background: #fee4e2; }
 #status { font-size: 1.1rem; }
+input[type=range] { padding: 0; }

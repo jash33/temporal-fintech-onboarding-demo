@@ -1,5 +1,7 @@
 // The demo page. Plain TypeScript, no framework: it calls the Hono server
 // (src/server.ts) and polls it once a second, like Temporal's money-transfer demo.
+import { fakerEN_US as faker } from '@faker-js/faker';
+
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
 
@@ -24,10 +26,9 @@ api('/serverinfo').then((info) => {
 });
 
 // ---- Applicants: start a batch of workflows -------------------------------------
-// One workflow per application. Names and IDs are made up here, in the page: the
-// randomness stays out of workflow code, which must be deterministic.
+// One workflow per application. Names (from Faker) and IDs are made up here, in the
+// page: the randomness stays out of workflow code, which must be deterministic.
 const form = $<HTMLFormElement>('apply');
-const NAMES = ['Ava', 'Ben', 'Chloe', 'Dev', 'Ella', 'Finn', 'Grace', 'Hugo', 'Isla', 'Jack', 'Kai', 'Lena', 'Maya', 'Noah'];
 const pick = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
 type Applicant = { applicationId: string; applicantName: string };
 let lastBatch: Applicant[] = [];
@@ -38,7 +39,7 @@ function makeBatch(count: number): Applicant[] {
   const stamp = Date.now().toString(36);
   return Array.from({ length: count }, (_, i) => ({
     applicationId: `a-${stamp}-${i + 1}${pick([...'0123456789abcdef'])}`,
-    applicantName: pick(NAMES),
+    applicantName: faker.person.fullName(),
   }));
 }
 
@@ -59,9 +60,13 @@ async function submit(batch: Applicant[]) {
   renderList();
 }
 
+// The slider's value, shown next to it.
+const count = $<HTMLInputElement>('count');
+count.addEventListener('input', () => ($('count-value').textContent = count.value));
+
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
-  lastBatch = makeBatch(Math.min(10, Math.max(1, Number(form.count.value) || 1)));
+  lastBatch = makeBatch(Math.min(10, Math.max(1, Number(count.value) || 1)));
   await submit(lastBatch);
   $<HTMLButtonElement>('again').disabled = false;
 });

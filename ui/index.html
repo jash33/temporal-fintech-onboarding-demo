@@ -16,7 +16,9 @@
       <section>
         <h2>Submit applications</h2>
         <form id="apply">
-          <label>How many (1–10) <input name="count" type="number" min="1" max="10" value="4" required /></label>
+          <label>Applications: <strong id="count-value">4</strong>
+            <input id="count" type="range" min="1" max="10" value="4" />
+          </label>
           <button>Submit batch</button>
           <button type="button" id="again" class="secondary" disabled>Submit same batch again</button>
         </form>
