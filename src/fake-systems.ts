@@ -1,6 +1,5 @@
-// Stand-ins for Northwind's real systems: the review queue and account
-// service live as tables in ONE Postgres database (the KYC vendor is a
-// workflow, see mock-vendor.ts) so
+// Stand-ins for Northwind's real systems: the KYC vendor, review queue
+// and account service all live as tables in ONE Postgres database so
 // the demo runs anywhere (docker compose locally, RDS on AWS). Every write is
 // an upsert or ON CONFLICT DO NOTHING keyed on something stable, because
 // Temporal guarantees at-least-once activity execution.
@@ -10,6 +9,11 @@ export const DEFAULT_DATABASE_URL =
   process.env.DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5432/northwind';
 
 const SCHEMA = `
+  -- KYC vendor side: one check per idempotency key we send
+  -- (calls = requests received for the key; a retry adds a request, never a check)
+  CREATE TABLE IF NOT EXISTS kyc_requests (
+    idempotency_key TEXT PRIMARY KEY, vendor_reference TEXT,
+    risk_score INTEGER, calls INTEGER DEFAULT 1);
   -- Compliance review queue (what the reviewer UI reads)
   CREATE TABLE IF NOT EXISTS review_queue (
     application_id TEXT PRIMARY KEY, workflow_id TEXT, reason TEXT,
