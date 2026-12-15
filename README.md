@@ -1,8 +1,8 @@
 # Northwind onboarding + KYC on Temporal
 
 One workflow, `onboardingWorkflow`: **application submitted → KYC check (vendor call) → manual review → activate account**.
-TypeScript SDK 1.28. The KYC vendor, review queue and account service are faked as tables in
-one Postgres database (`src/fake-systems.ts`).
+TypeScript SDK 1.28. The review queue and account service are faked as tables in one Postgres database
+(`src/fake-systems.ts`); the KYC vendor is a mock (`src/mock-vendor.ts`).
 
 The demo runs in the cloud:
 
@@ -77,19 +77,24 @@ Keep the Temporal Cloud UI open beside it (the "Ops view" link in the page heade
   workflow, with a name from Faker and a generated ID. Click it as often as you like.
 - **Details** shows the selected application, read with the `getState` Query once a second.
 - **Submitted Applications (last hour)** lists onboardings from Temporal's visibility store, with their `OnboardingStatus`.
+  Rows in `KYC_CHECKING` get a **Trigger vendor response** button, which tells the mock vendor to answer.
   Rows that are `AWAITING_REVIEW` get Approve and Reject buttons, which send the `submitReview` Update with the
   decision. Click any row to show its status.
 
-The KYC check is one activity, `runKycCheck`, that calls the mock vendor and waits about 20 seconds for the answer.
-The vendor returns the score you typed. A score of 40 or above goes to a human; below 40 is auto-approved. The
-activity heartbeats every second with a 3-second heartbeat timeout, and sends the idempotency key
-`onboarding-<application ID>:kyc`. The mock vendor (the `kyc_requests` table) runs one check per key and counts every
-request it receives.
+The KYC check is one activity, `runKycCheck`. It sends the check to the mock vendor with the idempotency key
+`onboarding-<application ID>:kyc`, then waits, for as long as it takes, until you click **Trigger vendor response**.
+The vendor returns the score you typed: 40 or above goes to a human, below 40 is auto-approved. While it waits, the
+activity heartbeats every second with a 3-second heartbeat timeout (start-to-close is 10 minutes).
+
+The mock vendor is a tiny workflow, `mockKycVendor` (`src/mock-vendor.ts`), whose workflow ID is the idempotency key.
+It is a workflow only because the page's server can reach Temporal Cloud but not the private database. It runs one
+check per key, counts every request it receives, and answers when the button says so. In the Temporal UI it shows
+up as a second workflow type; filter on `WorkflowType = "onboardingWorkflow"` to hide it.
 
 **Act 1: happy path with a human in the loop (4 min)**
 
-1. Type 18 and click **Generate**. It goes to `KYC_CHECKING`, then about 20 seconds later is auto-approved and goes to `ACTIVE`.
-2. Type 72 and click **Generate**. After the KYC check it goes to `AWAITING_REVIEW` with risk 72.
+1. Type 18 and click **Generate**. It goes to `KYC_CHECKING` and waits on the vendor. Click **Trigger vendor response**: it is auto-approved and goes to `ACTIVE`.
+2. Type 72, click **Generate**, then **Trigger vendor response**. It goes to `AWAITING_REVIEW` with risk 72.
 3. UI: filter on `OnboardingStatus = "AWAITING_REVIEW"` and point at the 2-day review timer. No worker is holding it.
 4. Click **Approve**. The page shows "Recorded APPROVE for …", and status moves to `ACTIVE` with the audit trail.
 
@@ -98,14 +103,18 @@ request it receives.
 This is the "crash between doing the work and recording it" case: the vendor has the request, but the worker dies
 before it can record the answer.
 
-1. Type 18 and click **Generate**. It is now in `KYC_CHECKING`, and the vendor call runs for about 20 seconds.
-2. Within a few seconds, in a terminal: `npm run cloud:kill-pod && npm run cloud:pods`. The script asks Temporal which
-   pod is running that KYC check (the newest one, or pass an application ID) and force-deletes it with
-   `--grace-period=0`. Kubernetes replaces the pod.
-3. UI: the pending activity shows attempt 2 on the other pod, a few seconds after the kill. Nobody wrote retry code.
-4. When it finishes, the audit line on the page reads "Answered on attempt 2 (…); the vendor got 2 requests with one key
-   and ran 1 check". The retry sent the same idempotency key, so the vendor ran one check and bills once.
-5. UI: the history shows one `ActivityTaskCompleted` for the KYC check, then the rest of the run on the surviving pod.
+1. Type 18 and click **Generate**. It is in `KYC_CHECKING`, and the vendor call stays open until you click the button.
+   Take your time.
+2. UI: open the workflow. Under Pending Activities, `runKycCheck` is on attempt 1; its last worker identity
+   (`pid@pod`) names the pod that is mid-call.
+3. In a terminal: `npm run cloud:kill-pod && npm run cloud:pods`. The script asks Temporal for the pending KYC
+   activity's last worker identity (the newest application in `KYC_CHECKING`, or pass an application ID) and
+   force-deletes that pod with `--grace-period=0`. Kubernetes replaces the pod.
+4. UI: a few seconds later the pending activity shows attempt 2 with a different worker identity, the other pod.
+   Nobody wrote retry code.
+5. Click **Trigger vendor response**. The audit line on the page reads "Answered on attempt 2 (…); the vendor got 2
+   requests with one key and ran 1 check". The retry sent the same key, so the vendor ran one check and bills once.
+6. UI: the history shows one completed KYC activity, then the rest of the run on the surviving pod.
 
 **Fallback if the cluster misbehaves.** Copy `.env.example` to `.env` and fill in the Temporal Cloud values ahead of time.
 On the day, with Docker Desktop running, one command switches over: `npm run fallback` starts the local Postgres

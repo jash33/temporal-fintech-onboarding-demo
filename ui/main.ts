@@ -59,12 +59,13 @@ $('list').addEventListener('click', async (e) => {
   if (!row) return;
   const applicationId = row.dataset.id!;
   const decision = target.dataset.decision; // APPROVE or REJECT, only on the buttons
-  if (decision) {
+  if (target.dataset.vendor || decision) {
     // Hide this row's buttons until its status moves on, so it can't be clicked twice.
     clicked.add(applicationId);
     renderList();
-    // Synchronous: the handler's message, or the validator's error.
-    const data = await api('/submitReview', { applicationId, decision });
+    const data = target.dataset.vendor
+      ? await api('/vendorRespond', { applicationId }) // plays the KYC vendor finishing the check
+      : await api('/submitReview', { applicationId, decision }); // synchronous: the handler's message, or the validator's error
     show($('review-result'), data);
     if (data.error) clicked.delete(applicationId);
   }
@@ -106,7 +107,9 @@ function renderList() {
             ? '<span class="muted">Sending…</span>'
             : r.onboardingStatus === 'AWAITING_REVIEW'
             ? '<button data-decision="APPROVE">Approve</button><button class="reject" data-decision="REJECT">Reject</button>'
-            : ''
+            : r.onboardingStatus === 'KYC_CHECKING'
+              ? '<button data-vendor="1">Trigger vendor response</button>'
+              : ''
         }</td>
       </tr>`,
     )
