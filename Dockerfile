@@ -18,5 +18,4 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/build ./build
 USER node
-# The CLI ships in the same image: kubectl exec deploy/kyc-worker -- node build/cli.js status a-100
 CMD ["node", "build/worker.js"]

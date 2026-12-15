@@ -7,24 +7,27 @@
     "db": "docker compose up -d --wait postgres",
     "fallback": "npm run db && npm run worker:cloud-fallback",
     "cloud:pods": "kubectl -n kyc get pods -o wide",
-    "cloud:cli": "kubectl -n kyc exec deploy/kyc-worker -- node build/cli.js",
     "cloud:kill-pod": "node scripts/kill-pod.mjs",
     "worker:cloud-fallback": "tsx --env-file=.env src/worker.ts",
-    "cli:cloud-fallback": "tsx --env-file=.env src/cli.ts"
+    "ui:build": "vite build ui",
+    "app": "npm run ui:build && tsx --env-file=.env src/server.ts"
   },
   "dependencies": {
     "@aws-sdk/client-secrets-manager": "^3.1189.0",
+    "@hono/node-server": "^2.1.12",
     "@temporalio/activity": "1.28.0",
     "@temporalio/client": "1.28.0",
     "@temporalio/common": "1.28.0",
     "@temporalio/worker": "1.28.0",
     "@temporalio/workflow": "1.28.0",
+    "hono": "^5.0.3",
     "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^22",
     "@types/pg": "^8.23.1",
     "tsx": "^4",
-    "typescript": "~5.9"
+    "typescript": "~5.9",
+    "vite": "^8.4.3"
   }
 }

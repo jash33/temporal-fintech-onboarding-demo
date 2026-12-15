@@ -11,7 +11,9 @@ The demo runs in the cloud:
 | **Demo day (AWS)**    | Temporal Cloud namespace          | 2 pods on EKS (`infra/`, CDK)   | RDS            |
 | **Fallback (laptop)** | the same Temporal Cloud namespace | `npm run fallback`              | docker compose |
 
-The fallback reads the same Temporal Cloud settings from `.env` (see `.env.example` and `src/connection.ts`).
+The demo app (a web page plus a small Hono server, `npm run app`) always runs on the laptop. It talks only to
+Temporal Cloud, never to Postgres, so it works the same whichever workers are up. It and the fallback worker read the
+Temporal Cloud settings from `.env` (see `.env.example` and `src/connection.ts`).
 
 ## What to look at (in this order)
 
@@ -20,6 +22,8 @@ The fallback reads the same Temporal Cloud settings from `.env` (see `.env.examp
 | `src/onboarding.ts`           | The whole business process: retry policy, KYC check, reviewer Update + validator, review timer, status Query, Search Attribute. |
 | `src/activities.ts`           | Every side effect, each idempotent: a vendor idempotency key, an account keyed on application ID, and audit rows keyed on run + activity ID. |
 | `src/worker.ts`               | Worker setup. Its identity includes the pod name, so the Temporal UI shows which pod ran each task.            |
+| `src/server.ts`               | The demo app's backend: the Temporal Client. Start, reviewer Update, status Query, and a visibility list.     |
+| `ui/main.ts`                  | The demo page: applicant form, reviewer queue with Approve/Reject, live status. Polls the server every second. |
 | `infra/lib/kyc-demo-stack.ts` | VPC, EKS, RDS, the worker image and Deployment, and IRSA access to two secrets.                                  |
 
 ---
@@ -31,7 +35,7 @@ Prereqs: Node 22, a Temporal Cloud namespace with **API key** auth, Docker Deskt
 and a db.t4g.micro. Run `npm run destroy` in `infra/` when you're done.
 
 ```bash
-npm install              # repo root, once: the cloud:* scripts run from here
+npm install              # repo root, once: the cloud:* scripts and the demo app run from here
 cp .env.example .env     # then set TEMPORAL_NAMESPACE and CDK_ADMIN_PRINCIPAL_ARN (CDK_NODE_ARCH=x86_64 on an Intel Mac)
 
 # 1. Store the Temporal Cloud API key in Secrets Manager (never in code or CloudFormation)
@@ -58,40 +62,49 @@ npm run cloud:pods       # from the repo root: two kyc-worker pods, Running
 ## 2. Demo script (~8 min, against the cloud)
 
 One happy path and one failure path, as the kit asks.
-The CLI runs _inside_ a worker pod (`npm run cloud:cli -- …` is `kubectl exec`), because RDS is private.
-Keep the Temporal Cloud UI open on the namespace. Every application ID can be used once per namespace, so pick
-a new prefix for every run.
+
+Before you start, put `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE` and `TEMPORAL_API_KEY` in `.env`, then run the demo app
+on the laptop and open http://localhost:3000:
+
+```bash
+npm run app              # builds the page (Vite), then starts the Hono server on port 3000
+```
+
+Keep the Temporal Cloud UI open beside it (the link is in the page header). The page has three parts:
+
+- **Apply for an account** starts a workflow. The application ID is pre-filled with a random `a-NNN`; every ID can be
+  used once per namespace.
+- **Status** shows the selected application, read with the `getState` Query once a second.
+- **Applications (last hour)** lists onboardings from Temporal's visibility store, with their `OnboardingStatus`.
+  Rows that are `AWAITING_REVIEW` get Approve and Reject buttons, which send the `submitReview` Update with the
+  reviewer and reason above the table. Click any row to show its status.
 
 The mock KYC vendor scores any name containing "Risky" at 72, which is over the review threshold of 40, so those
 applications go to a human. Any other name scores 18 and is auto-approved.
 
 **Act 1: happy path with a human in the loop (4 min)**
 
-```bash
-npm run cloud:cli -- start a-100 "Risky Rita"     # KYC risk 72 >= 40 -> AWAITING_REVIEW
-npm run cloud:cli -- review a-100 approve amy "Docs verified"   # -> ACTIVE
-npm run cloud:cli -- status a-100                 # Query: live state + audit trail
-```
-
-UI: filter on `OnboardingStatus = "AWAITING_REVIEW"` while a-100 waits, and point at its 2-day review timer.
-No pod is holding it.
+1. Apply as **Risky Rita**. Status goes to `AWAITING_REVIEW` with risk 72.
+2. Submit the same application ID again: "duplicate ignored". The workflow ID is the application ID.
+3. UI: filter on `OnboardingStatus = "AWAITING_REVIEW"` and point at the 2-day review timer. No worker is holding it.
+4. Clear **Reason** and click **Approve**. The validator rejects it at once, in red, and nothing is added to the
+   workflow's history.
+5. Fill in the reason and click **Approve**. The page shows "Recorded APPROVE by amy", and status moves to `ACTIVE`
+   with the audit trail.
 
 **Act 2: failure and recovery (3 min)**
 
-```bash
-npm run cloud:cli -- start a-102 "Risky Olivia"   # waits in review
-npm run cloud:kill-pod && npm run cloud:pods      # Kubernetes replaces the pod
-npm run cloud:cli -- review a-102 approve amy "Docs verified"
-npm run cloud:cli -- status a-102                 # ACTIVE
-```
-
-UI: a-102's history. The tasks after the kill ran on the surviving pod, and no finished step ran again.
+1. Apply as **Risky Olivia**. It waits in review.
+2. In a terminal: `npm run cloud:kill-pod && npm run cloud:pods`. Kubernetes replaces the pod.
+3. In the page, **Approve** it. Status goes to `ACTIVE`.
+4. UI: its history. The tasks after the kill ran on the surviving pod, and no finished step ran again.
 
 **Fallback if the cluster misbehaves.** Copy `.env.example` to `.env` and fill in the Temporal Cloud values ahead of time.
 On the day, with Docker Desktop running, one command switches over: `npm run fallback` starts the local Postgres
-(if it isn't up already), waits until it accepts connections, then starts the laptop worker. In a second terminal, use
-`npm run cli:cloud-fallback -- start a-200 "Risky Rita"` in place of `npm run cloud:cli -- …`.
-Same namespace and UI, with a laptop worker and local Postgres. Start new application IDs, because the RDS data isn't on your laptop.
+(if it isn't up already), waits until it accepts connections, then starts the laptop worker. Keep `npm run app` running
+in a second terminal: the page doesn't change, because it only talks to Temporal Cloud. Same namespace and UI, with a
+laptop worker and local Postgres.
+Start new application IDs, because the RDS data isn't on your laptop.
 
 ## Design decisions baked into the code
 
