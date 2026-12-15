@@ -24,18 +24,23 @@ api('/serverinfo').then((info) => {
 
 // ---- Applicant: start a workflow ----------------------------------------------
 const form = $<HTMLFormElement>('apply');
-const newId = () => `a-${Math.floor(Math.random() * 900 + 100)}`;
+// Every ID can be used once per namespace, so generate one that won't repeat.
+const newId = () => `a-${Date.now().toString(36)}`;
 form.applicationId.value = newId();
+let submittedId = ''; // the last ID we submitted
+
+// Typing a new applicant's name starts a new application with a fresh ID.
+// Until then the ID stays, so pressing Submit again shows the duplicate being ignored.
+form.applicantName.addEventListener('input', () => {
+  if (form.applicationId.value === submittedId) form.applicationId.value = newId();
+});
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const applicationId = form.applicationId.value.trim();
   const data = await api('/runWorkflow', { applicationId, applicantName: form.applicantName.value.trim() });
   show($('apply-result'), data);
-  if (!data.error) {
-    selected = applicationId;
-    form.applicationId.value = newId(); // next application gets a fresh ID
-  }
+  if (!data.error) selected = submittedId = applicationId;
 });
 
 // ---- Reviewer: Approve / Reject send the Update --------------------------------

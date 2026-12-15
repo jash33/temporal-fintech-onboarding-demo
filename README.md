@@ -72,8 +72,8 @@ npm run app              # builds the page (Vite), then starts the Hono server o
 
 Keep the Temporal Cloud UI open beside it (the link is in the page header). The page has three parts:
 
-- **Apply for an account** starts a workflow. The application ID is pre-filled with a random `a-NNN`; every ID can be
-  used once per namespace.
+- **Apply for an account** starts a workflow. The page generates the application ID, and a fresh one when you type a
+  new name.
 - **Status** shows the selected application, read with the `getState` Query once a second.
 - **Applications (last hour)** lists onboardings from Temporal's visibility store, with their `OnboardingStatus`.
   Rows that are `AWAITING_REVIEW` get Approve and Reject buttons, which send the `submitReview` Update with the
@@ -85,7 +85,7 @@ applications go to a human. Any other name scores 18 and is auto-approved.
 **Act 1: happy path with a human in the loop (4 min)**
 
 1. Apply as **Risky Rita**. Status goes to `AWAITING_REVIEW` with risk 72.
-2. Submit the same application ID again: "duplicate ignored". The workflow ID is the application ID.
+2. Click Submit again without changing anything: "duplicate ignored". The workflow ID is the application ID.
 3. UI: filter on `OnboardingStatus = "AWAITING_REVIEW"` and point at the 2-day review timer. No worker is holding it.
 4. Clear **Reason** and click **Approve**. The validator rejects it at once, in red, and nothing is added to the
    workflow's history.
@@ -104,7 +104,6 @@ On the day, with Docker Desktop running, one command switches over: `npm run fal
 (if it isn't up already), waits until it accepts connections, then starts the laptop worker. Keep `npm run app` running
 in a second terminal: the page doesn't change, because it only talks to Temporal Cloud. Same namespace and UI, with a
 laptop worker and local Postgres.
-Start new application IDs, because the RDS data isn't on your laptop.
 
 ## Design decisions baked into the code
 
