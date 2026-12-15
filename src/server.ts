@@ -11,6 +11,7 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 import { Hono } from 'hono';
 import { connectionOptions, temporalConfig } from './connection';
+import { vendorRespond } from './mock-vendor';
 import { getState, submitReview } from './onboarding';
 import { loadSecretsIntoEnv } from './secrets';
 import { ONBOARDING_STATUS, TASK_QUEUE, workflowIdFor, type Application, type ReviewDecision } from './shared';
@@ -82,6 +83,18 @@ async function main() {
       const handle = client.workflow.getHandle(workflowIdFor(applicationId));
       const message = await handle.executeUpdate(submitReview, { args: [decision] });
       return c.json({ message });
+    } catch (err) {
+      return c.json({ error: messageOf(err) }, 400);
+    }
+  });
+
+  // The "Trigger vendor response" button: tells the mock KYC vendor to answer
+  // the check for this application. The check is keyed on our idempotency key.
+  app.post('/vendorRespond', async (c) => {
+    const { applicationId }: { applicationId: string } = await c.req.json();
+    try {
+      await client.workflow.getHandle(`${workflowIdFor(applicationId)}:kyc`).signal(vendorRespond);
+      return c.json({ message: `KYC vendor answered for ${applicationId}` });
     } catch (err) {
       return c.json({ error: messageOf(err) }, 400);
     }

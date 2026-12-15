@@ -18,8 +18,6 @@ export const workflowIdFor = (applicationId: string) => `onboarding-${applicatio
 export const ONBOARDING_STATUS = defineSearchAttributeKey('OnboardingStatus', SearchAttributeType.KEYWORD);
 
 export { REVIEW_THRESHOLD } from './policy';
-// How long the mock KYC vendor takes to run a check: long enough to kill a pod mid-call.
-export const KYC_VENDOR_SECONDS = 20;
 // How long a reviewer has to decide before the application expires.
 export const REVIEW_SLA = '2 days';
 
@@ -34,7 +32,7 @@ export interface Application {
 export interface KycResult {
   vendorReference: string;
   riskScore: number; // 0-100
-  vendorRequests: number; // requests the vendor received for this idempotency key
+  vendorRequests: number; // requests the vendor received with this idempotency key
   attempt: number; // which activity attempt got the answer
   worker: string; // the worker (pid@pod) that ran that attempt
 }

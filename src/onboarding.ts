@@ -7,6 +7,8 @@
 // The exported function's name is the workflow type: "onboardingWorkflow".
 import * as wf from '@temporalio/workflow';
 import type * as activities from './activities';
+// The mock KYC vendor is a workflow too, so the worker must register it.
+export { mockKycVendor } from './mock-vendor';
 import {
   ONBOARDING_STATUS,
   REVIEW_SLA,
@@ -32,11 +34,12 @@ export const getState = wf.defineQuery<OnboardingState>('getState');
 // attempt times out after 30 s and Temporal retries it on a surviving pod.
 const retry: wf.RetryPolicy = { initialInterval: '1 second', backoffCoefficient: 2, maximumInterval: '1 minute' };
 const acts = wf.proxyActivities<typeof activities>({ startToCloseTimeout: '30 seconds', retry });
-// The KYC call waits on the vendor for about 20 s and heartbeats every second.
-// If the pod running it dies, the heartbeats stop, and after 3 s Temporal retries
-// it on another pod. Without a heartbeat it would wait out the full 60 s.
+// The KYC call waits on the vendor for as long as it takes (up to 10 minutes per
+// attempt) and heartbeats every second. If the pod running it dies, the
+// heartbeats stop, and after 3 s Temporal retries it on another pod. Without a
+// heartbeat it would wait out the full 10 minutes.
 const kycActs = wf.proxyActivities<typeof activities>({
-  startToCloseTimeout: '60 seconds',
+  startToCloseTimeout: '10 minutes',
   heartbeatTimeout: '3 seconds',
   retry,
 });
