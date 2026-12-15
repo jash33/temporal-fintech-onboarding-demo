@@ -1,6 +1,6 @@
 # Northwind onboarding + KYC on Temporal
 
-One workflow, `onboardingWorkflow`: **application submitted → KYC check → manual review → activate account**.
+One workflow, `onboardingWorkflow`: **application submitted → KYC check (async vendor webhook) → manual review → activate account**.
 TypeScript SDK 1.28. The KYC vendor, review queue and account service are faked as tables in
 one Postgres database (`src/fake-systems.ts`).
 
@@ -70,34 +70,36 @@ on the laptop and open http://localhost:3000:
 npm run app              # builds the page (Vite), then starts the Hono server on port 3000
 ```
 
-Keep the Temporal Cloud UI open beside it (the link is in the page header). The page has three parts:
+Keep the Temporal Cloud UI open beside it (the "Ops view" link in the page header). The page has three parts:
 
 - **Apply for an account** starts a workflow. The page generates the application ID, and a fresh one when you type a
   new name.
 - **Status** shows the selected application, read with the `getState` Query once a second.
-- **Applications (last hour)** lists onboardings from Temporal's visibility store, with their `OnboardingStatus`.
-  Rows that are `AWAITING_REVIEW` get Approve and Reject buttons, which send the `submitReview` Update with the
-  reviewer and reason above the table. Click any row to show its status.
+- **Approval queue (last hour)** lists onboardings from Temporal's visibility store, with their `OnboardingStatus`.
+  Rows waiting on the vendor (`KYC_CHECKING`) get a **Trigger webhook response from vendor** button, which plays the KYC vendor's webhook:
+  the server sends the `kycCompleted` Signal with the result. Rows that are `AWAITING_REVIEW` get Approve and Reject buttons, which send the `submitReview` Update with the
+  reviewer fixed as `amy`, as if she were signed in. Click any row to show its status.
 
-The mock KYC vendor scores any name containing "Risky" at 72, which is over the review threshold of 40, so those
+The KYC check is asynchronous, as with real vendors: the workflow submits it, then waits (for hours, in real life) until
+the vendor's webhook arrives. The mock vendor scores any name containing "Risky" at 72, which is over the review threshold of 40, so those
 applications go to a human. Any other name scores 18 and is auto-approved.
 
 **Act 1: happy path with a human in the loop (4 min)**
 
-1. Apply as **Risky Rita**. Status goes to `AWAITING_REVIEW` with risk 72.
+1. Apply as **Risky Rita**. Status goes to `KYC_CHECKING`: the check is submitted and the workflow waits for the vendor.
 2. Click Submit again without changing anything: "duplicate ignored". The workflow ID is the application ID.
-3. UI: filter on `OnboardingStatus = "AWAITING_REVIEW"` and point at the 2-day review timer. No worker is holding it.
-4. Clear **Reason** and click **Approve**. The validator rejects it at once, in red, and nothing is added to the
-   workflow's history.
-5. Fill in the reason and click **Approve**. The page shows "Recorded APPROVE by amy", and status moves to `ACTIVE`
+3. Click **Trigger webhook response from vendor**. Status goes to `AWAITING_REVIEW` with risk 72.
+4. UI: filter on `OnboardingStatus = "AWAITING_REVIEW"` and point at the 2-day review timer. No worker is holding it.
+5. Click **Approve**. The page shows "Recorded APPROVE by amy", and status moves to `ACTIVE`
    with the audit trail.
 
 **Act 2: failure and recovery (3 min)**
 
-1. Apply as **Risky Olivia**. It waits in review.
+1. Apply as **Olivia**. She waits on the KYC vendor.
 2. In a terminal: `npm run cloud:kill-pod && npm run cloud:pods`. Kubernetes replaces the pod.
-3. In the page, **Approve** it. Status goes to `ACTIVE`.
-4. UI: its history. The tasks after the kill ran on the surviving pod, and no finished step ran again.
+3. Right away, click **Trigger webhook response from vendor**. The webhook is accepted even while a pod is down, because a Signal is stored
+   durably by Temporal, not by a worker. She is auto-approved (risk 18) and goes to `ACTIVE`.
+4. UI: her history. The tasks after the kill ran on the surviving pod, and no finished step ran again.
 
 **Fallback if the cluster misbehaves.** Copy `.env.example` to `.env` and fill in the Temporal Cloud values ahead of time.
 On the day, with Docker Desktop running, one command switches over: `npm run fallback` starts the local Postgres
@@ -110,6 +112,7 @@ laptop worker and local Postgres.
 - **One workflow per application, and the workflow ID is the application ID.** Double-submits are rejected by the server (`REJECT_DUPLICATE`, enforced for as long as the closed run is within the namespace retention period; one-account-per-application in Postgres backs it up after that).
 - **Every activity retries with backoff until it succeeds.** An outage pauses onboarding instead of failing it, and if a pod dies mid-call the attempt is retried on another pod.
 - **Every side effect is keyed.** Activities run at least once, so the KYC call sends an idempotency key and the review-queue row and account are keyed on application ID.
+- **The KYC vendor's webhook is a Signal.** The webhook receiver only needs Temporal to accept the result durably and return 200, even if every worker is down. A duplicate webhook is ignored (first result wins).
 - **Reviewer decisions are an Update with a validator, not a Signal.** The reviewer UI gets a synchronous accept or reject. Bad or duplicate decisions never reach history.
 - **A timer models the review SLA directly.** No decision in 2 days expires the application. No cron job sweeps for stuck rows.
 - **No status table.** Status lives in the workflow: the `getState` Query serves it live, the `OnboardingStatus` Search Attribute indexes it, and the workflow history is the audit record. Temporal Cloud keeps closed histories for at most 90 days, so long-term compliance retention comes from [Workflow History Export](https://docs.temporal.io/cloud/export) to S3, not from code.

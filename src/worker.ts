@@ -6,17 +6,16 @@
 // the Temporal UI shows which pod ran each task.
 import { NativeConnection, Worker } from "@temporalio/worker";
 import path from "node:path";
-import { createActivities } from "./activities";
+import * as activities from "./activities";
 import { connectionOptions, temporalConfig } from "./connection";
-import { FakeSystems } from "./fake-systems";
+import { db } from "./fake-systems";
 import { loadSecretsIntoEnv } from "./secrets";
 import { TASK_QUEUE } from "./shared";
 
 async function main() {
   await loadSecretsIntoEnv();
   const cfg = temporalConfig();
-  const sys = new FakeSystems(process.env.DATABASE_URL);
-  await sys.init();
+  await db().init(); // fail fast if Postgres is unreachable
   const connection = await NativeConnection.connect(connectionOptions(cfg));
   const worker = await Worker.create({
     connection,
@@ -33,15 +32,15 @@ async function main() {
           },
         }
       : { workflowsPath: path.join(__dirname, "onboarding.ts") }),
-    // Activities get the Postgres pool injected; workflow code never sees it.
-    activities: createActivities(sys),
+    // Every exported function in activities.ts becomes an activity, by name.
+    activities,
   });
   console.log(
     `Worker ${worker.options.identity} polling "${TASK_QUEUE}" on ${cfg.address}/${cfg.namespace}`,
   );
   // The SDK installs SIGINT/SIGTERM handlers itself: run() resolves once the worker has drained.
   await worker.run();
-  await sys.close();
+  await db().close();
 }
 
 main().catch((err) => {

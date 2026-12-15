@@ -27,15 +27,17 @@ export interface Application {
   applicantName: string;
 }
 
+// What the KYC vendor's webhook tells us when a check finishes.
 export interface KycResult {
-  checkId: string;
   riskScore: number; // 0-100
 }
+
+// The mock vendor's scoring, so the demo is predictable: "Risky" in the name -> high risk.
+export const mockVendorScore = (applicantName: string) => (/risky/i.test(applicantName) ? 72 : 18);
 
 export interface ReviewDecision {
   reviewerId: string;
   decision: 'APPROVE' | 'REJECT';
-  reason: string;
 }
 
 export type Status =
