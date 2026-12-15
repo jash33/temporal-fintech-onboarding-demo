@@ -22,7 +22,7 @@ export const getState = defineQuery<OnboardingState>('getState');
 export const submitReview = defineUpdate<string, [ReviewDecision]>('submitReview');
 
 /**
- * Signal, demo only: the page's "Trigger vendor response" button.
+ * Signal, demo only: the page's "Simulate KYC response" button.
  * It plays the KYC vendor finishing its check; runKycCheck sees it through
  * getState and returns. In production the vendor's webhook would carry the result.
  */

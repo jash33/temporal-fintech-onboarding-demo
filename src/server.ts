@@ -84,7 +84,7 @@ async function main() {
     }
   });
 
-  // The "Trigger vendor response" button: plays the KYC vendor finishing the
+  // The "Simulate KYC response" button: plays the KYC vendor finishing the
   // check, by signalling the onboarding workflow. The KYC activity sees it and returns.
   app.post('/vendorRespond', async (c) => {
     const { applicationId }: { applicationId: string } = await c.req.json();
