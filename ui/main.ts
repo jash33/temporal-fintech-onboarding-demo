@@ -14,8 +14,6 @@ function show(el: HTMLElement, data: { message?: string; error?: string }) {
 }
 
 let selected = ''; // the application whose status panel is showing
-// The signed-in reviewer. A real reviewer tool would take this from the login.
-const REVIEWER_ID = 'amy';
 
 // ---- Header: which namespace we're talking to --------------------------------
 api('/serverinfo').then((info) => {
@@ -27,20 +25,20 @@ api('/serverinfo').then((info) => {
 
 // ---- Applicant: start a workflow ----------------------------------------------
 const form = $<HTMLFormElement>('apply');
-// Every ID can be used once per namespace, so generate one that won't repeat.
+// The application ID is generated, never typed. Every ID can be used once per
+// namespace, so make one that won't repeat.
 const newId = () => `a-${Date.now().toString(36)}`;
-form.applicationId.value = newId();
+let applicationId = newId();
 let submittedId = ''; // the last ID we submitted
 
 // Typing a new applicant's name starts a new application with a fresh ID.
 // Until then the ID stays, so pressing Submit again shows the duplicate being ignored.
 form.applicantName.addEventListener('input', () => {
-  if (form.applicationId.value === submittedId) form.applicationId.value = newId();
+  if (applicationId === submittedId) applicationId = newId();
 });
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const applicationId = form.applicationId.value.trim();
   const data = await api('/runWorkflow', { applicationId, applicantName: form.applicantName.value.trim() });
   show($('apply-result'), data);
   if (!data.error) {
@@ -64,12 +62,7 @@ $('list').addEventListener('click', async (e) => {
     show($('review-result'), await api('/kycWebhook', { applicationId }));
   } else if (decision) {
     // The answer is synchronous: either the handler's message, or the validator's error.
-    const data = await api('/submitReview', {
-      applicationId,
-      decision,
-      reviewerId: REVIEWER_ID,
-    });
-    show($('review-result'), data);
+    show($('review-result'), await api('/submitReview', { applicationId, decision }));
   }
   selected = applicationId;
 });
@@ -133,7 +126,7 @@ async function refreshStatus() {
   const row = known.get(selected);
   if (row) remember({ ...row, onboardingStatus: s.status });
   $('status').innerHTML = `<span class="badge ${esc(s.status)}">${esc(s.status)}</span>
-    &nbsp; risk ${esc(s.riskScore ?? '-')} &nbsp; reviewer ${esc(s.reviewer ?? '-')}`;
+    &nbsp; risk ${esc(s.riskScore ?? '-')}`;
   $('audit').innerHTML = s.audit
     .map((a: any) => `<tr><td>${esc(a.at.slice(11, 19))}</td><td>${esc(a.status)}</td><td>${esc(a.detail)}</td></tr>`)
     .join('');
