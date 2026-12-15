@@ -7,7 +7,7 @@
     "db": "docker compose up -d --wait postgres",
     "fallback": "npm run db && npm run worker:cloud-fallback",
     "cloud:pods": "kubectl -n kyc get pods -o wide",
-    "cloud:kill-pod": "node scripts/kill-pod.mjs",
+    "cloud:kill-pod": "tsx --env-file=.env src/kill-pod.ts",
     "worker:cloud-fallback": "tsx --env-file=.env src/worker.ts",
     "ui:build": "vite build ui",
     "app": "npm run ui:build && tsx --env-file=.env src/server.ts"

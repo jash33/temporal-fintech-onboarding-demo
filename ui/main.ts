@@ -1,6 +1,7 @@
 // The demo page. Plain TypeScript, no framework: it calls the Hono server
 // (src/server.ts) and polls it once a second, like Temporal's money-transfer demo.
 import { fakerEN_US as faker } from '@faker-js/faker';
+import { REVIEW_THRESHOLD } from '../src/policy';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
@@ -23,7 +24,6 @@ api('/serverinfo').then((info) => {
   a.textContent = "Ops view ↗"; // the Temporal UI for this namespace, for the presenter
   a.title = info.namespace;
   a.href = info.url;
-  $('threshold').textContent = info.reviewThreshold;
 });
 
 // ---- Applicant: each click starts one workflow ----------------------------------
@@ -32,6 +32,8 @@ api('/serverinfo').then((info) => {
 // what the mock KYC vendor will return for this application.
 const form = $<HTMLFormElement>('apply');
 const score = $<HTMLInputElement>('score');
+// Built in from the same constant the workflow uses, so the note can't go blank or drift.
+$('threshold').textContent = String(REVIEW_THRESHOLD);
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();

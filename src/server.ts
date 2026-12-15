@@ -11,9 +11,9 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 import { Hono } from 'hono';
 import { connectionOptions, temporalConfig } from './connection';
-import { getState, kycCompleted, submitReview } from './onboarding';
+import { getState, submitReview } from './onboarding';
 import { loadSecretsIntoEnv } from './secrets';
-import { mockVendorScore, ONBOARDING_STATUS, TASK_QUEUE, workflowIdFor, type Application, type ReviewDecision } from './shared';
+import { ONBOARDING_STATUS, TASK_QUEUE, workflowIdFor, type Application, type ReviewDecision } from './shared';
 
 const PORT = Number(process.env.PORT ?? 3000);
 
@@ -47,6 +47,9 @@ async function main() {
   // same application twice is rejected by the Temporal server itself.
   app.post('/runWorkflow', async (c) => {
     const app: Application = await c.req.json();
+    if (!Number.isInteger(app.mockRiskScore) || app.mockRiskScore < 0 || app.mockRiskScore > 100) {
+      return c.json({ error: 'The KYC score must be a whole number from 0 to 100' }, 400);
+    }
     const workflowId = workflowIdFor(app.applicationId);
     try {
       await client.workflow.start('onboardingWorkflow', {
@@ -79,21 +82,6 @@ async function main() {
       const handle = client.workflow.getHandle(workflowIdFor(applicationId));
       const message = await handle.executeUpdate(submitReview, { args: [decision] });
       return c.json({ message });
-    } catch (err) {
-      return c.json({ error: messageOf(err) }, 400);
-    }
-  });
-
-  // Stands in for the KYC vendor calling our webhook when a check finishes. The
-  // receiver's only job is to hand the result to the workflow as a Signal:
-  // signal() returns once Temporal has durably stored it, even if no worker is up.
-  app.post('/kycWebhook', async (c) => {
-    const { applicationId }: { applicationId: string } = await c.req.json();
-    try {
-      const handle = client.workflow.getHandle(workflowIdFor(applicationId));
-      const riskScore = mockVendorScore(applicationId);
-      await handle.signal(kycCompleted, { riskScore });
-      return c.json({ message: `KYC vendor responded for ${applicationId}: risk ${riskScore}` });
     } catch (err) {
       return c.json({ error: messageOf(err) }, 400);
     }
