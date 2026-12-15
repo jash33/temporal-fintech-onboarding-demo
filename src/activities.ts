@@ -1,86 +1,126 @@
-// Activities: every side effect the workflow has. Each one is a plain exported
-// function; the worker registers them all with `import * as activities`.
-// Retry policy and timeouts are set by the caller (proxyActivities in onboarding.ts), not here.
-import { Context } from "@temporalio/activity";
-import { randomUUID } from "node:crypto";
-import { hostname } from "node:os";
-import { db } from "./fake-systems";
-import { getState } from "./onboarding";
-import type { Application, KycResult } from "./shared";
+/**
+ * Activities: every side effect the onboarding workflow has.
+ *
+ * Each one is a plain exported function. The worker registers them all with
+ * `import * as activities`, so the function name is the activity type.
+ * Retries and timeouts are set by the caller (proxyActivities in onboarding.ts).
+ *
+ * Temporal runs an activity at least once, so every write here is idempotent:
+ * keyed on something stable, and safe to repeat.
+ */
+import { Context } from '@temporalio/activity';
+import { randomUUID } from 'node:crypto';
+import { hostname } from 'node:os';
+import { db } from './fake-systems';
+import { getState } from './messages';
+import type { Application, KycResult } from './shared';
+
+// ─── KYC vendor ──────────────────────────────────────────────────────────────
 
 /**
- * KYC vendor: send the check with our idempotency key, then wait for the answer,
- * for as long as it takes.
+ * Send the KYC check with our idempotency key, then wait for the vendor's
+ * answer for as long as it takes.
  *
- * However often this activity is retried (say the pod dies mid-call), every
- * request carries the same key, so the vendor runs ONE check per onboarding and
- * bills once: a retry just re-attaches to the check already running. The mock
- * vendor is a Postgres table that counts every request per key.
- *
- * Demo only: the mock vendor "answers" when the page's Trigger vendor response
- * button signals this onboarding workflow. Meanwhile this activity polls the
- * workflow's getState Query (a normal Temporal Client call from the worker).
+ * However often this is retried (say the pod dies mid-call), every request
+ * carries the same key, so the vendor runs ONE check per onboarding and bills
+ * once: a retry just re-attaches to the check already running.
  */
-export async function runKycCheck(app: Application): Promise<KycResult> {
-  const ctx = Context.current();
-  const { workflowId } = ctx.info.workflowExecution!;
-  const idempotencyKey = `${workflowId}:kyc`;
-  // "POST /checks" with the key: the first request creates the check, a retry
-  // with the same key finds it and only adds to the request count.
-  const [check] = await db().query<{ vendor_reference: string; risk_score: number; calls: number }>(
-    `INSERT INTO kyc_requests (idempotency_key, vendor_reference, risk_score)
-     VALUES ($1, $2, $3)
-     ON CONFLICT (idempotency_key) DO UPDATE SET calls = kyc_requests.calls + 1
-     RETURNING vendor_reference, risk_score, calls`,
-    [idempotencyKey, `kyc_${randomUUID().slice(0, 8)}`, app.mockRiskScore],
-  );
+export async function runKycCheck(application: Application): Promise<KycResult> {
+  const context = Context.current();
+  const { workflowId } = context.info.workflowExecution!;
 
-  // Waiting on the vendor. The heartbeat tells Temporal this worker is alive:
-  // if the pod dies, the heartbeats stop and Temporal retries the call on
-  // another pod within the heartbeat timeout. It runs on its own timer, so a
-  // slow poll can't look like a dead worker.
-  ctx.heartbeat();
-  const beat = setInterval(() => ctx.heartbeat(), 1000);
-  try {
-    const onboarding = ctx.client.workflow.getHandle(workflowId);
-    while (!(await onboarding.query(getState)).kycVendorResponded) {
-      await ctx.sleep(1000);
-    }
-  } finally {
-    clearInterval(beat);
-  }
+  const check = await sendKycRequest(`${workflowId}:kyc`, application.mockRiskScore);
+
+  await whileHeartbeating(context, () => waitForVendorResponse(context, workflowId));
+
   return {
     vendorReference: check.vendor_reference,
     riskScore: check.risk_score,
     vendorRequests: check.calls,
-    attempt: ctx.info.attempt,
-    worker: `${process.pid}@${hostname()}`, // same as the worker identity in the Temporal UI
+    attempt: context.info.attempt,
+    worker: `${process.pid}@${hostname()}`, // matches the worker identity in the Temporal UI
   };
 }
 
-/** Compliance review queue: one row per application, however often we retry. */
+interface KycCheckRow {
+  vendor_reference: string;
+  risk_score: number;
+  calls: number;
+}
+
+/**
+ * The mock vendor's "POST /checks". It is a Postgres table that counts every
+ * request per key: the first request creates the check, and a retry with the
+ * same key finds it and only adds to the request count.
+ */
+async function sendKycRequest(idempotencyKey: string, mockRiskScore: number): Promise<KycCheckRow> {
+  const [check] = await db().query<KycCheckRow>(
+    `INSERT INTO kyc_requests (idempotency_key, vendor_reference, risk_score)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (idempotency_key) DO UPDATE SET calls = kyc_requests.calls + 1
+     RETURNING vendor_reference, risk_score, calls`,
+    [idempotencyKey, `kyc_${randomUUID().slice(0, 8)}`, mockRiskScore],
+  );
+  return check;
+}
+
+/**
+ * Demo only: the mock vendor "answers" when the page's "Trigger vendor response"
+ * button signals the workflow. Until then, poll the workflow's getState Query
+ * (an ordinary Temporal Client call, made from the worker).
+ */
+async function waitForVendorResponse(context: Context, workflowId: string): Promise<void> {
+  const onboarding = context.client.workflow.getHandle(workflowId);
+  while (!(await onboarding.query(getState)).kycVendorResponded) {
+    await context.sleep(1000);
+  }
+}
+
+/**
+ * Heartbeat every second while `work` runs. Heartbeats tell Temporal this
+ * worker is alive: if the pod dies they stop, and Temporal retries the activity
+ * on another pod within the heartbeat timeout. They run on their own timer, so
+ * a slow poll can't look like a dead worker.
+ */
+async function whileHeartbeating<T>(context: Context, work: () => Promise<T>): Promise<T> {
+  context.heartbeat();
+  const timer = setInterval(() => context.heartbeat(), 1000);
+  try {
+    return await work();
+  } finally {
+    clearInterval(timer);
+  }
+}
+
+// ─── Compliance review queue ─────────────────────────────────────────────────
+
+/** Add the application to the reviewers' queue: one row per application, however often we retry. */
 export async function enqueueForReview(applicationId: string, reason: string): Promise<void> {
   const { workflowId } = Context.current().info.workflowExecution!;
   await db().query(
     `INSERT INTO review_queue (application_id, workflow_id, reason, created_at)
-     VALUES ($1, $2, $3, now()) ON CONFLICT DO NOTHING`,
+     VALUES ($1, $2, $3, now())
+     ON CONFLICT DO NOTHING`,
     [applicationId, workflowId, reason],
   );
 }
 
+// ─── Account service ─────────────────────────────────────────────────────────
+
 /**
- * Account service: keyed on application ID, so a retry returns the account
- * that was already created instead of opening a second one.
+ * Open the customer's account and return its ID. Keyed on application ID, so a
+ * retry returns the account that was already created instead of opening a second one.
  */
 export async function activateAccount(applicationId: string): Promise<string> {
   await db().query(
-    `INSERT INTO accounts (application_id, account_id, created_at) VALUES ($1, $2, now())
+    `INSERT INTO accounts (application_id, account_id, created_at)
+     VALUES ($1, $2, now())
      ON CONFLICT DO NOTHING`,
     [applicationId, `acct_${randomUUID().slice(0, 8)}`],
   );
-  const [row] = await db().query<{ account_id: string }>(
-    "SELECT account_id FROM accounts WHERE application_id = $1",
+  const [account] = await db().query<{ account_id: string }>(
+    'SELECT account_id FROM accounts WHERE application_id = $1',
     [applicationId],
   );
-  return row.account_id;
+  return account.account_id;
 }

@@ -1,45 +1,80 @@
-// Types and constants shared by the workflow, activities, worker and demo server.
-// Everything here is plain data so it serialises cleanly into Temporal payloads.
+/**
+ * Shared names, settings and data types.
+ *
+ * Used by the workflow, the activities, the worker and the demo server.
+ * Everything here is plain data, so it serialises cleanly into Temporal payloads.
+ */
 import { defineSearchAttributeKey, SearchAttributeType } from '@temporalio/common';
 
+export { REVIEW_THRESHOLD } from './policy';
+
+// ─── Where the work runs ─────────────────────────────────────────────────────
+
+/** The task queue that the worker polls and the server starts workflows on. */
 export const TASK_QUEUE = 'kyc-onboarding';
 
-// One workflow per application. The application ID *is* the idempotency key for
-// "start onboarding": Temporal never runs two open workflows with the same ID,
-// and REJECT_DUPLICATE (server.ts) also refuses a new run after the first one
-// closes, for as long as that closed run is within the namespace's retention
-// period. Past retention, the account keyed on application ID (activities.ts)
-// is the backstop.
+/**
+ * One workflow per application, so the application ID is the idempotency key
+ * for "start onboarding":
+ *
+ *  - Temporal never runs two open workflows with the same ID.
+ *  - REJECT_DUPLICATE (server.ts) also refuses a new run after the first one
+ *    closes, for as long as the closed run is within the namespace's retention.
+ *  - Past retention, the account keyed on application ID (activities.ts) is
+ *    the backstop.
+ */
 export const workflowIdFor = (applicationId: string) => `onboarding-${applicationId}`;
 
-// Custom Search Attribute = the operator's "where is everyone?" index.
-// e.g. filter the Temporal UI on OnboardingStatus = "AWAITING_REVIEW".
-// It must be registered on the namespace first (see README).
+// ─── Operator visibility ─────────────────────────────────────────────────────
+
+/**
+ * Custom Search Attribute: the operator's "where is everyone?" index.
+ * For example, filter the Temporal UI on OnboardingStatus = "AWAITING_REVIEW".
+ * It must be registered on the namespace first (see README).
+ */
 export const ONBOARDING_STATUS = defineSearchAttributeKey('OnboardingStatus', SearchAttributeType.KEYWORD);
 
-export { REVIEW_THRESHOLD } from './policy';
-// How long a reviewer has to decide before the application expires.
+// ─── Policy ──────────────────────────────────────────────────────────────────
+
+/** How long a reviewer has to decide before the application expires. */
 export const REVIEW_SLA = '2 days';
 
+// ─── Inputs and outputs ──────────────────────────────────────────────────────
+
+/** The workflow's input: one customer's application. */
 export interface Application {
   applicationId: string;
   applicantName: string;
-  // Demo only: the score the mock KYC vendor will return, typed in on the page.
+  /** Demo only: the score the mock KYC vendor will return, typed in on the page. */
   mockRiskScore: number;
 }
 
-// What the KYC vendor returns when a check finishes.
+/** What the KYC vendor returns when a check finishes. */
 export interface KycResult {
   vendorReference: string;
-  riskScore: number; // 0-100
-  vendorRequests: number; // requests the vendor received with this idempotency key
-  attempt: number; // which activity attempt got the answer
-  worker: string; // the worker (pid@pod) that ran that attempt
+  /** 0 to 100. */
+  riskScore: number;
+  /** How many requests the vendor received with this idempotency key. */
+  vendorRequests: number;
+  /** Which activity attempt got the answer. */
+  attempt: number;
+  /** The worker (pid@pod) that ran that attempt. */
+  worker: string;
 }
 
+/** A compliance reviewer's decision, sent to the workflow as an Update. */
 export interface ReviewDecision {
   decision: 'APPROVE' | 'REJECT';
 }
+
+/** The workflow's return value. */
+export interface OnboardingResult {
+  applicationId: string;
+  outcome: 'ACTIVATED' | 'REJECTED' | 'EXPIRED';
+  accountId?: string;
+}
+
+// ─── Live state (served by the getState Query) ──────────────────────────────
 
 export type Status =
   | 'SUBMITTED'
@@ -51,6 +86,7 @@ export type Status =
   | 'REJECTED'
   | 'EXPIRED';
 
+/** One line of the application's audit trail. */
 export interface AuditEntry {
   at: string;
   status: Status;
@@ -62,11 +98,6 @@ export interface OnboardingState {
   status: Status;
   riskScore?: number;
   audit: AuditEntry[];
-  kycVendorResponded: boolean; // demo only: the vendor-response button was clicked
-}
-
-export interface OnboardingResult {
-  applicationId: string;
-  outcome: 'ACTIVATED' | 'REJECTED' | 'EXPIRED';
-  accountId?: string;
+  /** Demo only: the "Trigger vendor response" button was clicked. */
+  kycVendorResponded: boolean;
 }
