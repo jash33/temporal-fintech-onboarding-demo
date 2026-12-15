@@ -73,7 +73,6 @@ npm run app              # builds the page (Vite), then starts the Hono server o
 Keep the Temporal Cloud UI open beside it (the "Ops view" link in the page header). The page has three parts:
 
 - **Submit applications** has a slider for 1 to 10 and a **Submit batch** button: it starts one workflow per application, with names from Faker and generated IDs.
-  **Submit same batch again** resends the same IDs, and Temporal ignores every one as a duplicate.
 - **Status** shows the selected application, read with the `getState` Query once a second.
 - **Approval queue (last hour)** lists onboardings from Temporal's visibility store, with their `OnboardingStatus`.
   Rows waiting on the vendor (`KYC_CHECKING`) get a **Trigger webhook response from vendor** button, which plays the KYC vendor's webhook:
@@ -88,11 +87,10 @@ is auto-approved.
 **Act 1: happy path with a human in the loop (4 min)**
 
 1. Submit a batch of 4. Every application goes to `KYC_CHECKING`: each check is submitted and its workflow waits for the vendor.
-2. Click **Submit same batch again**: "duplicates ignored". The workflow ID is the application ID.
-3. Click **Trigger webhook response from vendor** on each row. About 1 in 4 goes to `AWAITING_REVIEW` with risk 72;
+2. Click **Trigger webhook response from vendor** on each row. About 1 in 4 goes to `AWAITING_REVIEW` with risk 72;
    the rest are auto-approved and go to `ACTIVE`. (If none is flagged, submit another batch.)
-4. UI: filter on `OnboardingStatus = "AWAITING_REVIEW"` and point at the 2-day review timer. No worker is holding it.
-5. Click **Approve**. The page shows "Recorded APPROVE for …", and status moves to `ACTIVE` with the audit trail.
+3. UI: filter on `OnboardingStatus = "AWAITING_REVIEW"` and point at the 2-day review timer. No worker is holding it.
+4. Click **Approve**. The page shows "Recorded APPROVE for …", and status moves to `ACTIVE` with the audit trail.
 
 **Act 2: failure and recovery (3 min)**
 
