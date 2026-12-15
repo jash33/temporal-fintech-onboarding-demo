@@ -78,7 +78,7 @@ Keep the Temporal Cloud UI open beside it (the "Ops view" link in the page heade
 - **Approval queue (last hour)** lists onboardings from Temporal's visibility store, with their `OnboardingStatus`.
   Rows waiting on the vendor (`KYC_CHECKING`) get a **Trigger webhook response from vendor** button, which plays the KYC vendor's webhook:
   the server sends the `kycCompleted` Signal with the result. Rows that are `AWAITING_REVIEW` get Approve and Reject buttons, which send the `submitReview` Update with the
-  reviewer fixed as `amy`, as if she were signed in. Click any row to show its status.
+  decision. Click any row to show its status.
 
 The KYC check is asynchronous, as with real vendors: the workflow submits it, then waits (for hours, in real life) until
 the vendor's webhook arrives. The mock vendor scores any name containing "Risky" at 72, which is over the review threshold of 40, so those
@@ -90,7 +90,7 @@ applications go to a human. Any other name scores 18 and is auto-approved.
 2. Click Submit again without changing anything: "duplicate ignored". The workflow ID is the application ID.
 3. Click **Trigger webhook response from vendor**. Status goes to `AWAITING_REVIEW` with risk 72.
 4. UI: filter on `OnboardingStatus = "AWAITING_REVIEW"` and point at the 2-day review timer. No worker is holding it.
-5. Click **Approve**. The page shows "Recorded APPROVE by amy", and status moves to `ACTIVE`
+5. Click **Approve**. The page shows "Recorded APPROVE for …", and status moves to `ACTIVE`
    with the audit trail.
 
 **Act 2: failure and recovery (3 min)**

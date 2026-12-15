@@ -57,13 +57,12 @@ export async function onboardingWorkflow(app: Application): Promise<OnboardingRe
     submitReview,
     (d) => {
       decision = d;
-      state.reviewer = d.reviewerId;
-      return `Recorded ${d.decision} by ${d.reviewerId} for ${app.applicationId}`;
+      return `Recorded ${d.decision} for ${app.applicationId}`;
     },
     {
       validator: (d) => {
         if (state.status !== 'AWAITING_REVIEW') throw new Error(`Application is ${state.status}, not awaiting review`);
-        if (decision) throw new Error(`Already decided by ${decision.reviewerId}`);
+        if (decision) throw new Error('A decision was already recorded');
       },
     },
   );
@@ -105,8 +104,8 @@ export async function onboardingWorkflow(app: Application): Promise<OnboardingRe
     if (!(await wf.condition(() => decision !== undefined, REVIEW_SLA))) {
       return finish('EXPIRED', `No reviewer decision within ${REVIEW_SLA}`);
     }
-    if (decision!.decision === 'REJECT') return finish('REJECTED', `Rejected by ${decision!.reviewerId}`);
-    transition('APPROVED', `Approved by ${decision!.reviewerId}`);
+    if (decision!.decision === 'REJECT') return finish('REJECTED', 'Rejected by reviewer');
+    transition('APPROVED', 'Approved by reviewer');
   } else {
     transition('APPROVED', `Auto-approved: risk ${kyc!.riskScore} < ${REVIEW_THRESHOLD}`);
   }

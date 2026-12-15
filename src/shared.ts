@@ -36,7 +36,6 @@ export interface KycResult {
 export const mockVendorScore = (applicantName: string) => (/risky/i.test(applicantName) ? 72 : 18);
 
 export interface ReviewDecision {
-  reviewerId: string;
   decision: 'APPROVE' | 'REJECT';
 }
 
@@ -60,7 +59,6 @@ export interface OnboardingState {
   applicationId: string;
   status: Status;
   riskScore?: number;
-  reviewer?: string;
   audit: AuditEntry[];
 }
 
