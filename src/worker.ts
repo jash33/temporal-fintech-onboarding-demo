@@ -4,13 +4,13 @@
 // is in Temporal, so any pod can pick up any onboarding. The worker's default
 // identity is "<pid>@<hostname>", and on EKS the hostname is the pod name, so
 // the Temporal UI shows which pod ran each task.
-import { NativeConnection, Worker } from '@temporalio/worker';
-import path from 'node:path';
-import { createActivities } from './activities';
-import { connectionOptions, temporalConfig } from './connection';
-import { FakeSystems } from './fake-systems';
-import { loadSecretsIntoEnv } from './secrets';
-import { TASK_QUEUE } from './shared';
+import { NativeConnection, Worker } from "@temporalio/worker";
+import path from "node:path";
+import { createActivities } from "./activities";
+import { connectionOptions, temporalConfig } from "./connection";
+import { FakeSystems } from "./fake-systems";
+import { loadSecretsIntoEnv } from "./secrets";
+import { TASK_QUEUE } from "./shared";
 
 async function main() {
   await loadSecretsIntoEnv();
@@ -24,12 +24,21 @@ async function main() {
     taskQueue: TASK_QUEUE,
     // Prebuilt in the container image (see Dockerfile); bundled on the fly on a laptop.
     ...(process.env.WORKFLOW_BUNDLE_DIR
-      ? { workflowBundle: { codePath: path.join(process.env.WORKFLOW_BUNDLE_DIR, 'workflows.js') } }
-      : { workflowsPath: path.join(__dirname, 'onboarding.ts') }),
+      ? {
+          workflowBundle: {
+            codePath: path.join(
+              process.env.WORKFLOW_BUNDLE_DIR,
+              "workflows.js",
+            ),
+          },
+        }
+      : { workflowsPath: path.join(__dirname, "onboarding.ts") }),
     // Activities get the Postgres pool injected; workflow code never sees it.
     activities: createActivities(sys),
   });
-  console.log(`Worker ${worker.options.identity} polling "${TASK_QUEUE}" on ${cfg.address}/${cfg.namespace}`);
+  console.log(
+    `Worker ${worker.options.identity} polling "${TASK_QUEUE}" on ${cfg.address}/${cfg.namespace}`,
+  );
   // The SDK installs SIGINT/SIGTERM handlers itself: run() resolves once the worker has drained.
   await worker.run();
   await sys.close();
