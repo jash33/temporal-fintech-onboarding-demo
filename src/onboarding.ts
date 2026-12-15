@@ -1,7 +1,7 @@
 /**
  * The onboarding workflow:
  *
- *     application submitted → KYC check → manual review (if risky) → activate account
+ *     application submitted → KYC check → manual review → activate account
  *
  * This is the business process, written as ordinary code. Temporal records
  * every step in the workflow's event history, so this function can wait days
@@ -16,7 +16,6 @@ import { getState, kycVendorResponded, submitReview } from './messages';
 import {
   ONBOARDING_STATUS,
   REVIEW_SLA,
-  REVIEW_THRESHOLD,
   type Application,
   type KycResult,
   type OnboardingResult,
@@ -138,25 +137,22 @@ export async function onboardingWorkflow(application: Application): Promise<Onbo
   state.riskScore = kyc.riskScore;
   addAuditEntry(describeKycResult(kyc));
 
-  // Step 2: manual compliance review, only when the risk score is high.
-  if (kyc.riskScore >= REVIEW_THRESHOLD) {
-    setStatus('AWAITING_REVIEW', `Risk ${kyc.riskScore} >= threshold ${REVIEW_THRESHOLD}`);
-    await enqueueForReview(applicationId, `Risk ${kyc.riskScore}`);
+  // Step 2: manual compliance review. Every application gets one; the
+  // reviewer sees the vendor's risk score.
+  setStatus('AWAITING_REVIEW', `Queued for compliance review (risk ${kyc.riskScore})`);
+  await enqueueForReview(applicationId, `Risk ${kyc.riskScore}`);
 
-    // A durable timer: the workflow can wait 2 days here with no worker holding
-    // anything. The reviewer's Update sets `reviewDecision`, which ends the wait.
-    const decidedInTime = await condition(() => reviewDecision !== undefined, REVIEW_SLA);
+  // A durable timer: the workflow can wait 2 days here with no worker holding
+  // anything. The reviewer's Update sets `reviewDecision`, which ends the wait.
+  const decidedInTime = await condition(() => reviewDecision !== undefined, REVIEW_SLA);
 
-    if (!decidedInTime) {
-      return finish('EXPIRED', `No reviewer decision within ${REVIEW_SLA}`);
-    }
-    if (reviewDecision!.decision === 'REJECT') {
-      return finish('REJECTED', 'Rejected by reviewer');
-    }
-    setStatus('APPROVED', 'Approved by reviewer');
-  } else {
-    setStatus('APPROVED', `Auto-approved: risk ${kyc.riskScore} < ${REVIEW_THRESHOLD}`);
+  if (!decidedInTime) {
+    return finish('EXPIRED', `No reviewer decision within ${REVIEW_SLA}`);
   }
+  if (reviewDecision!.decision === 'REJECT') {
+    return finish('REJECTED', 'Rejected by reviewer');
+  }
+  setStatus('APPROVED', 'Approved by reviewer');
 
   // Step 3: open the account.
   setStatus('ACTIVATING', 'Opening account');

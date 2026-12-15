@@ -9,7 +9,7 @@
  * keyed on something stable, and safe to repeat.
  */
 import { Context } from '@temporalio/activity';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import { db } from './fake-systems';
 import { getState } from './messages';
@@ -29,7 +29,7 @@ export async function runKycCheck(application: Application): Promise<KycResult> 
   const context = Context.current();
   const { workflowId } = context.info.workflowExecution!;
 
-  const check = await sendKycRequest(`${workflowId}:kyc`, application.mockRiskScore);
+  const check = await sendKycRequest(`${workflowId}:kyc`);
 
   await whileHeartbeating(context, () => waitForVendorResponse(context, workflowId));
 
@@ -50,16 +50,16 @@ interface KycCheckRow {
 
 /**
  * The mock vendor's "POST /checks". It is a Postgres table that counts every
- * request per key: the first request creates the check, and a retry with the
- * same key finds it and only adds to the request count.
+ * request per key: the first request creates the check and its risk score, and
+ * a retry with the same key finds it and only adds to the request count.
  */
-async function sendKycRequest(idempotencyKey: string, mockRiskScore: number): Promise<KycCheckRow> {
+async function sendKycRequest(idempotencyKey: string): Promise<KycCheckRow> {
   const [check] = await db().query<KycCheckRow>(
     `INSERT INTO kyc_requests (idempotency_key, vendor_reference, risk_score)
      VALUES ($1, $2, $3)
      ON CONFLICT (idempotency_key) DO UPDATE SET calls = kyc_requests.calls + 1
      RETURNING vendor_reference, risk_score, calls`,
-    [idempotencyKey, `kyc_${randomUUID().slice(0, 8)}`, mockRiskScore],
+    [idempotencyKey, `kyc_${randomUUID().slice(0, 8)}`, randomInt(0, 101)],
   );
   return check;
 }

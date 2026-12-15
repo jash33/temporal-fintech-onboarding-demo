@@ -47,10 +47,6 @@ async function main() {
   // same application twice is rejected by the Temporal server itself.
   app.post('/runWorkflow', async (c) => {
     const application: Application = await c.req.json();
-    const score = application.mockRiskScore;
-    if (!Number.isInteger(score) || score < 0 || score > 100) {
-      return c.json({ error: 'The KYC score must be a whole number from 0 to 100' }, 400);
-    }
     const workflowId = workflowIdFor(application.applicationId);
     try {
       await client.workflow.start('onboardingWorkflow', {
