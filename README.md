@@ -1,8 +1,8 @@
 # Northwind onboarding + KYC on Temporal
 
 One workflow, `onboardingWorkflow`: **application submitted → KYC check (vendor call) → manual review → activate account**.
-TypeScript SDK 1.28. The review queue and account service are faked as tables in one Postgres database
-(`src/fake-systems.ts`); the KYC vendor is a mock (`src/mock-vendor.ts`).
+TypeScript SDK 1.28. The KYC vendor, review queue and account service are faked as tables in
+one Postgres database (`src/fake-systems.ts`).
 
 The demo runs in the cloud:
 
@@ -86,10 +86,10 @@ The KYC check is one activity, `runKycCheck`. It sends the check to the mock ven
 The vendor returns the score you typed: 40 or above goes to a human, below 40 is auto-approved. While it waits, the
 activity heartbeats every second with a 3-second heartbeat timeout (start-to-close is 10 minutes).
 
-The mock vendor is a tiny workflow, `mockKycVendor` (`src/mock-vendor.ts`), whose workflow ID is the idempotency key.
-It is a workflow only because the page's server can reach Temporal Cloud but not the private database. It runs one
-check per key, counts every request it receives, and answers when the button says so. In the Temporal UI it shows
-up as a second workflow type; filter on `WorkflowType = "onboardingWorkflow"` to hide it.
+The mock vendor is the `kyc_requests` table: one check per key, with a count of every request it receives. The button
+plays the vendor finishing the check: the server sends the demo-only `kycVendorResponded` Signal to the onboarding
+workflow, and `runKycCheck`, which polls the workflow's `getState` Query while it waits, sees it and returns. (The
+page's server can reach Temporal Cloud but not the private database, so the button goes through Temporal.)
 
 **Act 1: happy path with a human in the loop (4 min)**
 

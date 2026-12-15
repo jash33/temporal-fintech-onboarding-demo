@@ -7,8 +7,6 @@
 // The exported function's name is the workflow type: "onboardingWorkflow".
 import * as wf from '@temporalio/workflow';
 import type * as activities from './activities';
-// The mock KYC vendor is a workflow too, so the worker must register it.
-export { mockKycVendor } from './mock-vendor';
 import {
   ONBOARDING_STATUS,
   REVIEW_SLA,
@@ -27,6 +25,10 @@ import {
 export const submitReview = wf.defineUpdate<string, [ReviewDecision]>('submitReview');
 // Query: read-only, never written to history. Powers "where is application X?"
 export const getState = wf.defineQuery<OnboardingState>('getState');
+// Demo only: the page's "Trigger vendor response" button. It plays the KYC
+// vendor finishing the check; runKycCheck sees it through getState and returns.
+// (In production the vendor's webhook would carry the result itself.)
+export const kycVendorResponded = wf.defineSignal('kycVendorResponded');
 
 // ---- Activity options: retries and timeouts --------------------------------
 // Every call retries with backoff until it succeeds (no max attempts), so an
@@ -45,12 +47,13 @@ const kycActs = wf.proxyActivities<typeof activities>({
 });
 
 export async function onboardingWorkflow(app: Application): Promise<OnboardingResult> {
-  const state: OnboardingState = { applicationId: app.applicationId, status: 'SUBMITTED', audit: [] };
+  const state: OnboardingState = { applicationId: app.applicationId, status: 'SUBMITTED', audit: [], kycVendorResponded: false };
   let decision: ReviewDecision | undefined;
 
   // Handlers are registered before the first await, so a Query or Update that
   // arrives with the first workflow task is handled from the start.
   wf.setHandler(getState, () => state);
+  wf.setHandler(kycVendorResponded, () => void (state.kycVendorResponded = true));
   wf.setHandler(
     submitReview,
     (d) => {

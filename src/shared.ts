@@ -62,6 +62,7 @@ export interface OnboardingState {
   status: Status;
   riskScore?: number;
   audit: AuditEntry[];
+  kycVendorResponded: boolean; // demo only: the vendor-response button was clicked
 }
 
 export interface OnboardingResult {

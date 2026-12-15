@@ -2,66 +2,60 @@
 // function; the worker registers them all with `import * as activities`.
 // Retry policy and timeouts are set by the caller (proxyActivities in onboarding.ts), not here.
 import { Context } from "@temporalio/activity";
-import { WorkflowExecutionAlreadyStartedError } from "@temporalio/client";
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { db } from "./fake-systems";
-import { mockKycVendor, vendorCheck, vendorRequest } from "./mock-vendor";
-import { TASK_QUEUE, type Application, type KycResult } from "./shared";
+import { getState } from "./onboarding";
+import type { Application, KycResult } from "./shared";
 
 /**
  * KYC vendor: send the check with our idempotency key, then wait for the answer,
- * for as long as it takes. In the demo the vendor answers when the page's
- * "Trigger vendor response" button is clicked.
+ * for as long as it takes.
  *
  * However often this activity is retried (say the pod dies mid-call), every
  * request carries the same key, so the vendor runs ONE check per onboarding and
- * bills once: a retry just re-attaches to the check already running.
+ * bills once: a retry just re-attaches to the check already running. The mock
+ * vendor is a Postgres table that counts every request per key.
+ *
+ * Demo only: the mock vendor "answers" when the page's Trigger vendor response
+ * button signals this onboarding workflow. Meanwhile this activity polls the
+ * workflow's getState Query (a normal Temporal Client call from the worker).
  */
 export async function runKycCheck(app: Application): Promise<KycResult> {
   const ctx = Context.current();
-  const idempotencyKey = `${ctx.info.workflowExecution!.workflowId}:kyc`;
-  // "POST /checks" to the vendor, with the key. The mock vendor is a workflow
-  // (see mock-vendor.ts), so this is signal-with-start on the key: the first
-  // request starts the check, and later ones reach the same check.
-  let vendor;
-  try {
-    vendor = await ctx.client.workflow.signalWithStart(mockKycVendor, {
-      workflowId: idempotencyKey,
-      taskQueue: TASK_QUEUE,
-      args: [app.mockRiskScore],
-      signal: vendorRequest,
-      workflowIdReusePolicy: 'REJECT_DUPLICATE', // a key never starts a second check
-    });
-  } catch (err) {
-    // The check already finished (we died just after it answered): read its answer.
-    if (!(err instanceof WorkflowExecutionAlreadyStartedError)) throw err;
-    vendor = ctx.client.workflow.getHandle(idempotencyKey);
-  }
+  const { workflowId } = ctx.info.workflowExecution!;
+  const idempotencyKey = `${workflowId}:kyc`;
+  // "POST /checks" with the key: the first request creates the check, a retry
+  // with the same key finds it and only adds to the request count.
+  const [check] = await db().query<{ vendor_reference: string; risk_score: number; calls: number }>(
+    `INSERT INTO kyc_requests (idempotency_key, vendor_reference, risk_score)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (idempotency_key) DO UPDATE SET calls = kyc_requests.calls + 1
+     RETURNING vendor_reference, risk_score, calls`,
+    [idempotencyKey, `kyc_${randomUUID().slice(0, 8)}`, app.mockRiskScore],
+  );
 
   // Waiting on the vendor. The heartbeat tells Temporal this worker is alive:
   // if the pod dies, the heartbeats stop and Temporal retries the call on
   // another pod within the heartbeat timeout. It runs on its own timer, so a
-  // slow answer from the vendor can't look like a dead worker.
+  // slow poll can't look like a dead worker.
   ctx.heartbeat();
   const beat = setInterval(() => ctx.heartbeat(), 1000);
   try {
-    for (;;) {
-      const check = await vendor.query(vendorCheck); // "GET /checks/{key}"
-      if (check.responded) {
-        return {
-          vendorReference: check.checkId,
-          riskScore: check.riskScore,
-          vendorRequests: check.requests,
-          attempt: ctx.info.attempt,
-          worker: `${process.pid}@${hostname()}`, // same as the worker identity in the Temporal UI
-        };
-      }
+    const onboarding = ctx.client.workflow.getHandle(workflowId);
+    while (!(await onboarding.query(getState)).kycVendorResponded) {
       await ctx.sleep(1000);
     }
   } finally {
     clearInterval(beat);
   }
+  return {
+    vendorReference: check.vendor_reference,
+    riskScore: check.risk_score,
+    vendorRequests: check.calls,
+    attempt: ctx.info.attempt,
+    worker: `${process.pid}@${hostname()}`, // same as the worker identity in the Temporal UI
+  };
 }
 
 /** Compliance review queue: one row per application, however often we retry. */
