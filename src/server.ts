@@ -91,9 +91,7 @@ async function main() {
     const { applicationId }: { applicationId: string } = await c.req.json();
     try {
       const handle = client.workflow.getHandle(workflowIdFor(applicationId));
-      // The mock vendor scores the applicant by name (from the memo set at start).
-      const { memo } = await handle.describe();
-      const riskScore = mockVendorScore(String(memo?.applicantName ?? ''));
+      const riskScore = mockVendorScore(applicationId);
       await handle.signal(kycCompleted, { riskScore });
       return c.json({ message: `KYC vendor responded for ${applicationId}: risk ${riskScore}` });
     } catch (err) {

@@ -1,5 +1,7 @@
 // The demo page. Plain TypeScript, no framework: it calls the Hono server
 // (src/server.ts) and polls it once a second, like Temporal's money-transfer demo.
+import { fakerEN_US as faker } from '@faker-js/faker';
+
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
 
@@ -23,31 +25,54 @@ api('/serverinfo').then((info) => {
   a.href = info.url;
 });
 
-// ---- Applicant: start a workflow ----------------------------------------------
+// ---- Applicants: start a batch of workflows -------------------------------------
+// One workflow per application. Names (from Faker) and IDs are made up here, in the
+// page: the randomness stays out of workflow code, which must be deterministic.
 const form = $<HTMLFormElement>('apply');
-// The application ID is generated, never typed. Every ID can be used once per
-// namespace, so make one that won't repeat.
-const newId = () => `a-${Date.now().toString(36)}`;
-let applicationId = newId();
-let submittedId = ''; // the last ID we submitted
+const pick = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
+type Applicant = { applicationId: string; applicantName: string };
+let lastBatch: Applicant[] = [];
 
-// Typing a new applicant's name starts a new application with a fresh ID.
-// Until then the ID stays, so pressing Submit again shows the duplicate being ignored.
-form.applicantName.addEventListener('input', () => {
-  if (applicationId === submittedId) applicationId = newId();
-});
+function makeBatch(count: number): Applicant[] {
+  // Every ID can be used once per namespace, so make IDs that won't repeat.
+  // The last character is a random hex digit: the mock KYC vendor flags 0, 9, a and b.
+  const stamp = Date.now().toString(36);
+  return Array.from({ length: count }, (_, i) => ({
+    applicationId: `a-${stamp}-${i + 1}${pick([...'0123456789abcdef'])}`,
+    applicantName: faker.person.fullName(),
+  }));
+}
+
+async function submit(batch: Applicant[]) {
+  // Each start is its own call; Temporal rejects an ID that was already used.
+  const results = await Promise.all(batch.map((a) => api('/runWorkflow', a)));
+  const dupes = results.filter((r) => /duplicate/.test(r.message ?? '')).length;
+  const errors = results.filter((r) => r.error);
+  const started = batch.filter((_, i) => !results[i].error && !/duplicate/.test(results[i].message ?? ''));
+  [...started].reverse().forEach((a) => remember({ ...a, onboardingStatus: "SUBMITTED" })); // show them right away, first on top
+  if (started.length) selected = started[0].applicationId;
+  show($('apply-result'), {
+    error: errors.length ? errors.map((r) => r.error).join('; ') : undefined,
+    message: started.length
+      ? `Submitted ${started.length} applications`
+      : `${dupes} applications were already submitted: duplicates ignored`,
+  });
+  renderList();
+}
+
+// The slider's value, shown next to it.
+const count = $<HTMLInputElement>('count');
+count.addEventListener('input', () => ($('count-value').textContent = count.value));
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const data = await api('/runWorkflow', { applicationId, applicantName: form.applicantName.value.trim() });
-  show($('apply-result'), data);
-  if (!data.error) {
-    selected = submittedId = applicationId;
-    // Show it right away; the list from Temporal can take a moment to include it.
-    if (!known.has(applicationId)) remember({ applicationId, applicantName: form.applicantName.value.trim(), onboardingStatus: 'SUBMITTED' });
-    renderList();
-  }
+  lastBatch = makeBatch(Math.min(10, Math.max(1, Number(count.value) || 1)));
+  await submit(lastBatch);
+  $<HTMLButtonElement>('again').disabled = false;
 });
+
+// Sends the same IDs again, to show Temporal ignoring the duplicates.
+$('again').addEventListener('click', () => submit(lastBatch));
 
 // ---- Reviewer: Approve / Reject send the Update --------------------------------
 // One click listener on the table body, so it survives the list re-rendering.
@@ -57,12 +82,15 @@ $('list').addEventListener('click', async (e) => {
   if (!row) return;
   const applicationId = row.dataset.id!;
   const decision = target.dataset.decision; // APPROVE or REJECT, only on the buttons
-  if (target.dataset.vendor) {
-    // Plays the KYC vendor: its webhook says the check is done.
-    show($('review-result'), await api('/kycWebhook', { applicationId }));
-  } else if (decision) {
-    // The answer is synchronous: either the handler's message, or the validator's error.
-    show($('review-result'), await api('/submitReview', { applicationId, decision }));
+  if (target.dataset.vendor || decision) {
+    // Hide this row's buttons until its status moves on, so it can't be clicked twice.
+    clicked.add(applicationId);
+    renderList();
+    const data = target.dataset.vendor
+      ? await api('/kycWebhook', { applicationId }) // plays the KYC vendor: its webhook says the check is done
+      : await api('/submitReview', { applicationId, decision }); // synchronous: the handler's message, or the validator's error
+    show($('review-result'), data);
+    if (data.error) clicked.delete(applicationId);
   }
   selected = applicationId;
 });
@@ -74,10 +102,12 @@ $('list').addEventListener('click', async (e) => {
 type Row = { applicationId: string; applicantName: string; onboardingStatus: string };
 const ORDER = ['SUBMITTED', 'KYC_CHECKING', 'AWAITING_REVIEW', 'APPROVED', 'ACTIVATING', 'ACTIVE', 'REJECTED', 'EXPIRED'];
 const known = new Map<string, Row>(); // newest first
+const clicked = new Set<string>(); // rows whose button was just clicked
 
 function remember(r: Row) {
   const old = known.get(r.applicationId);
   if (old && ORDER.indexOf(r.onboardingStatus) < ORDER.indexOf(old.onboardingStatus)) return; // stale read
+  if (old && old.onboardingStatus !== r.onboardingStatus) clicked.delete(r.applicationId);
   if (old) Object.assign(old, r);
   else {
     const rest = [...known.entries()];
@@ -96,7 +126,9 @@ function renderList() {
         <td>${esc(r.applicantName)}</td>
         <td><span class="badge ${esc(r.onboardingStatus)}">${esc(r.onboardingStatus)}</span></td>
         <td>${
-          r.onboardingStatus === 'AWAITING_REVIEW'
+          clicked.has(r.applicationId)
+            ? '<span class="muted">Sending…</span>'
+            : r.onboardingStatus === 'AWAITING_REVIEW'
             ? '<button data-decision="APPROVE">Approve</button><button class="reject" data-decision="REJECT">Reject</button>'
             : r.onboardingStatus === 'KYC_CHECKING'
               ? '<button data-vendor="1">Trigger webhook response from vendor</button>'

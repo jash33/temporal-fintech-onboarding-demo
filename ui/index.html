@@ -14,11 +14,15 @@
     <main>
       <!-- Applicant: starts the workflow -->
       <section>
-        <h2>Apply for an account</h2>
+        <h2>Submit applications</h2>
         <form id="apply">
-          <label>Name <input name="applicantName" required placeholder="The text 'risky' will trigger a KYC score that is above the approval threshold." /></label>
-          <button>Submit application</button>
+          <label>Applications: <strong id="count-value">4</strong>
+            <input id="count" type="range" min="1" max="10" value="4" />
+          </label>
+          <button>Submit batch</button>
+          <button type="button" id="again" class="secondary" disabled>Submit same batch again</button>
         </form>
+        <p class="muted">An application ID ending in 0, 9, a or b (about 1 in 4) gets a KYC score above the approval threshold.</p>
         <p id="apply-result" class="note"></p>
       </section>
 

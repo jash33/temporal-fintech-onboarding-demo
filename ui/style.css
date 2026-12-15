@@ -10,6 +10,8 @@ label { display: block; margin-bottom: 0.5rem; font-size: 0.9rem; }
 input { display: block; width: 100%; box-sizing: border-box; padding: 0.4rem; font-size: 1rem; margin-top: 0.2rem; }
 button { padding: 0.4rem 0.9rem; font-size: 0.95rem; border: 0; border-radius: 4px; background: #444ce7; color: #fff; cursor: pointer; }
 button.reject { background: #d92d20; margin-left: 0.4rem; }
+button.secondary { background: #667085; margin-left: 0.4rem; }
+button:disabled { opacity: 0.4; cursor: default; }
 table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 th, td { text-align: left; padding: 0.35rem 0.5rem; border-bottom: 1px solid #eee; }
 tbody tr { cursor: pointer; }
@@ -23,3 +25,4 @@ tbody tr:hover, tr.selected { background: #eef0ff; }
 .badge.ACTIVE { background: #d1fadf; }
 .badge.REJECTED, .badge.EXPIRED { background: #fee4e2; }
 #status { font-size: 1.1rem; }
+input[type=range] { padding: 0; }
