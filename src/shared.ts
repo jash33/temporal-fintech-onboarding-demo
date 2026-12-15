@@ -6,8 +6,6 @@
  */
 import { defineSearchAttributeKey, SearchAttributeType } from '@temporalio/common';
 
-export { REVIEW_THRESHOLD } from './policy';
-
 // ─── Where the work runs ─────────────────────────────────────────────────────
 
 /** The task queue that the worker polls and the server starts workflows on. */
@@ -45,8 +43,6 @@ export const REVIEW_SLA = '2 days';
 export interface Application {
   applicationId: string;
   applicantName: string;
-  /** Demo only: the score the mock KYC vendor will return, typed in on the page. */
-  mockRiskScore: number;
 }
 
 /** What the KYC vendor returns when a check finishes. */

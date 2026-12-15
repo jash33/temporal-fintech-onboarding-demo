@@ -74,8 +74,7 @@ npm run app              # builds the page (Vite), then starts the Hono server o
 
 Keep the Temporal Cloud UI open beside it (the "Ops view" link in the page header). The page has three parts:
 
-- **Generate Application** has a KYC score box and a **Generate** button. Each click starts one
-  workflow, with a name from Faker and a generated ID. Click it as often as you like.
+- **Generate Application** has a **Generate** button. Each click starts one workflow, with a name from Faker and a generated ID. Click it as often as you like.
 - **Details** shows the selected application, read with the `getState` Query once a second.
 - **Submitted Applications (last hour)** lists onboardings from Temporal's visibility store, with their `OnboardingStatus`.
   Rows in `KYC_CHECKING` get a **Trigger vendor response** button, which tells the mock vendor to answer.
@@ -84,27 +83,30 @@ Keep the Temporal Cloud UI open beside it (the "Ops view" link in the page heade
 
 The KYC check is one activity, `runKycCheck`. It sends the check to the mock vendor with the idempotency key
 `onboarding-<application ID>:kyc`, then waits, for as long as it takes, until you click **Trigger vendor response**.
-The vendor returns the score you typed: 40 or above goes to a human, below 40 is auto-approved. While it waits, the
-activity heartbeats every second with a 3-second heartbeat timeout (start-to-close is 10 minutes).
+The vendor returns a random risk score, which the reviewer sees. Every application then goes to manual review: there
+is no auto-approval. While it waits, the activity heartbeats every second with a 3-second heartbeat timeout (start-to-close is 10 minutes).
 
 The mock vendor is the `kyc_requests` table: one check per key, with a count of every request it receives. The button
 plays the vendor finishing the check: the server sends the demo-only `kycVendorResponded` Signal to the onboarding
 workflow, and `runKycCheck`, which polls the workflow's `getState` Query while it waits, sees it and returns. (The
 page's server can reach Temporal Cloud but not the private database, so the button goes through Temporal.)
 
-**Act 1: happy path with a human in the loop (4 min)**
+**Act 1: the happy path, one application through all four steps (4 min)**
 
-1. Type 18 and click **Generate**. It goes to `KYC_CHECKING` and waits on the vendor. Click **Trigger vendor response**: it is auto-approved and goes to `ACTIVE`.
-2. Type 72, click **Generate**, then **Trigger vendor response**. It goes to `AWAITING_REVIEW` with risk 72.
-3. UI: filter on `OnboardingStatus = "AWAITING_REVIEW"` and point at the 2-day review timer. No worker is holding it.
-4. Click **Approve**. The page shows "Recorded APPROVE for …", and status moves to `ACTIVE` with the audit trail.
+1. Click **Generate**. One workflow starts, with the application ID as its workflow ID. It goes to `KYC_CHECKING` and
+   waits on the vendor.
+2. Click **Trigger vendor response**. The risk score lands in the audit trail and it goes to `AWAITING_REVIEW`.
+3. UI: filter on `OnboardingStatus = "AWAITING_REVIEW"`, open the run and point at the 2-day review timer. No worker
+   is holding it. (Say the other outcome in one line: no decision in 2 days expires the application.)
+4. Click **Approve**. The page shows "Recorded APPROVE for …", and status moves to `ACTIVE`.
+5. Show the audit trail on the page, then the event history in the UI.
 
 **Act 2: a pod dies in the middle of the KYC call (3 min)**
 
 This is the "crash between doing the work and recording it" case: the vendor has the request, but the worker dies
 before it can record the answer.
 
-1. Type 18 and click **Generate**. It is in `KYC_CHECKING`, and the vendor call stays open until you click the button.
+1. Click **Generate**. It is in `KYC_CHECKING`, and the vendor call stays open until you click the button.
    Take your time.
 2. UI: open the workflow. Under Pending Activities, `runKycCheck` is on attempt 1; its last worker identity
    (`pid@pod`) names the pod that is mid-call.
@@ -115,7 +117,9 @@ before it can record the answer.
    Nobody wrote retry code.
 5. Click **Trigger vendor response**. The audit line on the page reads "Answered on attempt 2 (…); the vendor got 2
    requests with one key and ran 1 check". The retry sent the same key, so the vendor ran one check and bills once.
-6. UI: the history shows one completed KYC activity, then the rest of the run on the surviving pod.
+6. It goes to `AWAITING_REVIEW` like any other application. Click **Approve**: `ACTIVE`. After recovery it is the
+   happy path again.
+7. UI: the history shows one completed KYC activity, then the rest of the run on the surviving pod.
 
 **Fallback if the cluster misbehaves.** Copy `.env.example` to `.env` and fill in the Temporal Cloud values ahead of time.
 On the day, with Docker Desktop running, one command switches over: `npm run fallback` starts the local Postgres

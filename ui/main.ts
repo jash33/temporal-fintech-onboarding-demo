@@ -1,7 +1,6 @@
 // The demo page. Plain TypeScript, no framework: it calls the Hono server
 // (src/server.ts) and polls it once a second, like Temporal's money-transfer demo.
 import { fakerEN_US as faker } from '@faker-js/faker';
-import { REVIEW_THRESHOLD } from '../src/policy';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
@@ -28,12 +27,8 @@ api('/serverinfo').then((info) => {
 
 // ---- Applicant: each click starts one workflow ----------------------------------
 // The name (from Faker) and the ID are made up here, in the page: randomness
-// stays out of workflow code, which must be deterministic. The typed score is
-// what the mock KYC vendor will return for this application.
+// stays out of workflow code, which must be deterministic.
 const form = $<HTMLFormElement>('apply');
-const score = $<HTMLInputElement>('score');
-// Built in from the same constant the workflow uses, so the note can't go blank or drift.
-$('threshold').textContent = String(REVIEW_THRESHOLD);
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -41,7 +36,6 @@ form.addEventListener('submit', async (e) => {
     // Every ID can be used once per namespace, so make one that won't repeat.
     applicationId: `a-${crypto.randomUUID().slice(0, 8)}`,
     applicantName: `${faker.person.firstName()} ${faker.person.lastName()}`,
-    mockRiskScore: Number(score.value),
   };
   const data = await api('/runWorkflow', app);
   show($('apply-result'), data);
