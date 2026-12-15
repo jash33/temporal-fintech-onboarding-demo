@@ -1,4 +1,4 @@
-// The onboarding workflow: application submitted -> KYC check (async vendor) -> manual review -> activate.
+// The onboarding workflow: application submitted -> KYC check -> manual review -> activate.
 //
 // This file is the business process, written as ordinary code. Temporal
 // persists every step in the workflow's event history, so this function can
@@ -16,7 +16,6 @@ import {
   type ReviewDecision,
   type Status,
   type Application,
-  type KycResult,
 } from './shared';
 
 // ---- Messages: how the outside world talks to a running onboarding --------
@@ -26,33 +25,29 @@ import {
 export const submitReview = wf.defineUpdate<string, [ReviewDecision]>('submitReview');
 // Query: read-only, never written to history. Powers "where is application X?"
 export const getState = wf.defineQuery<OnboardingState>('getState');
-// Signal (not Update) for the KYC vendor's webhook: the webhook receiver only
-// needs Temporal to durably accept it and return 200 to the vendor. A Signal is
-// stored in history even if every worker is down at that moment, so a webhook
-// that lands mid-outage is never lost.
-export const kycCompleted = wf.defineSignal<[KycResult]>('kycCompleted');
 
 // ---- Activity options: retries and timeouts --------------------------------
 // Every call retries with backoff until it succeeds (no max attempts), so an
 // outage pauses onboarding instead of failing it. If a pod dies mid-call, the
 // attempt times out after 30 s and Temporal retries it on a surviving pod.
-const acts = wf.proxyActivities<typeof activities>({
-  startToCloseTimeout: '30 seconds',
-  retry: { initialInterval: '1 second', backoffCoefficient: 2, maximumInterval: '1 minute' },
+const retry: wf.RetryPolicy = { initialInterval: '1 second', backoffCoefficient: 2, maximumInterval: '1 minute' };
+const acts = wf.proxyActivities<typeof activities>({ startToCloseTimeout: '30 seconds', retry });
+// The KYC call waits on the vendor for about 20 s and heartbeats every second.
+// If the pod running it dies, the heartbeats stop, and after 3 s Temporal retries
+// it on another pod. Without a heartbeat it would wait out the full 60 s.
+const kycActs = wf.proxyActivities<typeof activities>({
+  startToCloseTimeout: '60 seconds',
+  heartbeatTimeout: '3 seconds',
+  retry,
 });
 
 export async function onboardingWorkflow(app: Application): Promise<OnboardingResult> {
   const state: OnboardingState = { applicationId: app.applicationId, status: 'SUBMITTED', audit: [] };
   let decision: ReviewDecision | undefined;
-  let kyc: KycResult | undefined;
 
   // Handlers are registered before the first await, so a Query or Update that
   // arrives with the first workflow task is handled from the start.
   wf.setHandler(getState, () => state);
-  // Vendors can send a webhook twice; only the first result counts.
-  wf.setHandler(kycCompleted, (result) => {
-    kyc ??= result;
-  });
   wf.setHandler(
     submitReview,
     (d) => {
@@ -78,6 +73,11 @@ export async function onboardingWorkflow(app: Application): Promise<OnboardingRe
     wf.upsertSearchAttributes([{ key: ONBOARDING_STATUS, value: status }]);
   }
 
+  // An audit line that doesn't change the status.
+  function note(detail: string): void {
+    state.audit.push({ at: new Date().toISOString(), status: state.status, detail });
+  }
+
   function finish(status: 'ACTIVE' | 'REJECTED' | 'EXPIRED', detail: string, accountId?: string) {
     transition(status, detail);
     return { applicationId: app.applicationId, outcome: status === 'ACTIVE' ? 'ACTIVATED' : status, accountId } as const;
@@ -85,19 +85,22 @@ export async function onboardingWorkflow(app: Application): Promise<OnboardingRe
 
   transition('SUBMITTED', 'Application received from signup service');
 
-  // ---- 1. KYC check (asynchronous vendor) ------------------------------------
-  // Submit the check, then wait for the vendor's webhook. In real life that can
-  // take hours (a vendor analyst reviews the documents); the workflow just waits,
-  // with no worker holding anything.
-  const checkId = await acts.submitKycCheck(app);
-  transition('KYC_CHECKING', `KYC check ${checkId} submitted, waiting for the vendor`);
-  await wf.condition(() => kyc !== undefined);
-  state.riskScore = kyc!.riskScore;
+  // ---- 1. KYC check -----------------------------------------------------------
+  // One activity calls the vendor and waits for the answer. If the pod dies
+  // mid-call, Temporal retries it on another pod with the same idempotency key,
+  // so the vendor still runs one check. The result is recorded in history once.
+  transition('KYC_CHECKING', 'KYC check sent to the vendor');
+  const kyc = await kycActs.runKycCheck(app);
+  state.riskScore = kyc.riskScore;
+  note(
+    `KYC check ${kyc.vendorReference}: risk ${kyc.riskScore}. Answered on attempt ${kyc.attempt} (${kyc.worker}); ` +
+      `the vendor got ${kyc.vendorRequests} request${kyc.vendorRequests === 1 ? '' : 's'} with one key and ran 1 check`,
+  );
 
   // ---- 2. Manual compliance review (human in the loop + durable timer) -----
-  if (kyc!.riskScore >= REVIEW_THRESHOLD) {
-    transition('AWAITING_REVIEW', `Risk ${kyc!.riskScore} >= threshold ${REVIEW_THRESHOLD}`);
-    await acts.enqueueForReview(app.applicationId, `Risk ${kyc!.riskScore}`);
+  if (kyc.riskScore >= REVIEW_THRESHOLD) {
+    transition('AWAITING_REVIEW', `Risk ${kyc.riskScore} >= threshold ${REVIEW_THRESHOLD}`);
+    await acts.enqueueForReview(app.applicationId, `Risk ${kyc.riskScore}`);
 
     // A durable timer: this can wait 2 days with no worker holding anything.
     // The reviewer's Update sets `decision`, which unblocks the condition.
@@ -107,7 +110,7 @@ export async function onboardingWorkflow(app: Application): Promise<OnboardingRe
     if (decision!.decision === 'REJECT') return finish('REJECTED', 'Rejected by reviewer');
     transition('APPROVED', 'Approved by reviewer');
   } else {
-    transition('APPROVED', `Auto-approved: risk ${kyc!.riskScore} < ${REVIEW_THRESHOLD}`);
+    transition('APPROVED', `Auto-approved: risk ${kyc.riskScore} < ${REVIEW_THRESHOLD}`);
   }
 
   // ---- 3. Activate ---------------------------------------------------------

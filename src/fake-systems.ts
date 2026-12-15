@@ -10,9 +10,11 @@ export const DEFAULT_DATABASE_URL =
 
 const SCHEMA = `
   -- KYC vendor side: one check per idempotency key we send
+  -- (calls = requests received for the key; a retry adds a request, never a check)
   CREATE TABLE IF NOT EXISTS kyc_requests (
     idempotency_key TEXT PRIMARY KEY, vendor_reference TEXT,
     risk_score INTEGER, calls INTEGER DEFAULT 1);
+  ALTER TABLE kyc_requests ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT now();
   -- Compliance review queue (what the reviewer UI reads)
   CREATE TABLE IF NOT EXISTS review_queue (
     application_id TEXT PRIMARY KEY, workflow_id TEXT, reason TEXT,
