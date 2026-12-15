@@ -54,7 +54,10 @@ $('list').addEventListener('click', async (e) => {
   if (!row) return;
   const applicationId = row.dataset.id!;
   const decision = target.dataset.decision; // APPROVE or REJECT, only on the buttons
-  if (decision) {
+  if (target.dataset.vendor) {
+    // Plays the KYC vendor: its webhook says the check is done.
+    show($('review-result'), await api('/kycWebhook', { applicationId }));
+  } else if (decision) {
     // The answer is synchronous: either the handler's message, or the validator's error.
     const data = await api('/submitReview', {
       applicationId,
@@ -80,7 +83,9 @@ async function refreshList() {
         <td>${
           r.onboardingStatus === 'AWAITING_REVIEW'
             ? '<button data-decision="APPROVE">Approve</button><button class="reject" data-decision="REJECT">Reject</button>'
-            : ''
+            : r.onboardingStatus === 'KYC_CHECKING'
+              ? '<button data-vendor="1">Vendor responds</button>'
+              : ''
         }</td>
       </tr>`,
     )

@@ -11,9 +11,9 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 import { Hono } from 'hono';
 import { connectionOptions, temporalConfig } from './connection';
-import { getState, submitReview } from './onboarding';
+import { getState, kycCompleted, submitReview } from './onboarding';
 import { loadSecretsIntoEnv } from './secrets';
-import { ONBOARDING_STATUS, TASK_QUEUE, workflowIdFor, type Application, type ReviewDecision } from './shared';
+import { mockVendorScore, ONBOARDING_STATUS, TASK_QUEUE, workflowIdFor, type Application, type ReviewDecision } from './shared';
 
 const PORT = Number(process.env.PORT ?? 3000);
 
@@ -79,6 +79,23 @@ async function main() {
       const handle = client.workflow.getHandle(workflowIdFor(applicationId));
       const message = await handle.executeUpdate(submitReview, { args: [decision] });
       return c.json({ message });
+    } catch (err) {
+      return c.json({ error: messageOf(err) }, 400);
+    }
+  });
+
+  // Stands in for the KYC vendor calling our webhook when a check finishes. The
+  // receiver's only job is to hand the result to the workflow as a Signal:
+  // signal() returns once Temporal has durably stored it, even if no worker is up.
+  app.post('/kycWebhook', async (c) => {
+    const { applicationId }: { applicationId: string } = await c.req.json();
+    try {
+      const handle = client.workflow.getHandle(workflowIdFor(applicationId));
+      // The mock vendor scores the applicant by name (from the memo set at start).
+      const { memo } = await handle.describe();
+      const riskScore = mockVendorScore(String(memo?.applicantName ?? ''));
+      await handle.signal(kycCompleted, { riskScore });
+      return c.json({ message: `KYC vendor responded for ${applicationId}: risk ${riskScore}` });
     } catch (err) {
       return c.json({ error: messageOf(err) }, 400);
     }
