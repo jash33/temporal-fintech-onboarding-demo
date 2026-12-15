@@ -1,7 +1,7 @@
 # Northwind onboarding + KYC on Temporal
 
 One workflow, `onboardingWorkflow`: **application submitted → KYC check → manual review → activate account**.
-TypeScript SDK 1.28. The KYC vendor, review queue, account service and audit log are faked as tables in
+TypeScript SDK 1.28. The KYC vendor, review queue and account service are faked as tables in
 one Postgres database (`src/fake-systems.ts`).
 
 The demo runs in the cloud:
@@ -20,7 +20,7 @@ Temporal Cloud settings from `.env` (see `.env.example` and `src/connection.ts`)
 | File                          | What it shows                                                                                                   |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `src/onboarding.ts`           | The whole business process: retry policy, KYC check, reviewer Update + validator, review timer, status Query, Search Attribute. |
-| `src/activities.ts`           | Every side effect, each idempotent: a vendor idempotency key, an account keyed on application ID, and audit rows keyed on run + activity ID. |
+| `src/activities.ts`           | Every side effect, each idempotent: a vendor idempotency key, a review-queue row and an account keyed on application ID. |
 | `src/worker.ts`               | Worker setup. Its identity includes the pod name, so the Temporal UI shows which pod ran each task.            |
 | `src/server.ts`               | The demo app's backend: the Temporal Client. Start, reviewer Update, status Query, and a visibility list.     |
 | `ui/main.ts`                  | The demo page: applicant form, reviewer queue with Approve/Reject, live status. Polls the server every second. |
@@ -110,8 +110,8 @@ Start new application IDs, because the RDS data isn't on your laptop.
 
 - **One workflow per application, and the workflow ID is the application ID.** Double-submits are rejected by the server (`REJECT_DUPLICATE`, enforced for as long as the closed run is within the namespace retention period; one-account-per-application in Postgres backs it up after that).
 - **Every activity retries with backoff until it succeeds.** An outage pauses onboarding instead of failing it, and if a pod dies mid-call the attempt is retried on another pod.
-- **Every side effect is keyed.** Activities run at least once, so the KYC call sends an idempotency key, the account is keyed on application ID, and audit rows are keyed on run + activity ID.
+- **Every side effect is keyed.** Activities run at least once, so the KYC call sends an idempotency key and the review-queue row and account are keyed on application ID.
 - **Reviewer decisions are an Update with a validator, not a Signal.** The reviewer UI gets a synchronous accept or reject. Bad or duplicate decisions never reach history.
 - **A timer models the review SLA directly.** No decision in 2 days expires the application. No cron job sweeps for stuck rows.
-- **Audit uses two layers.** Temporal history is the operational record. The append-only `audit_log` table in Postgres is the long-retention compliance record, because Temporal Cloud keeps closed histories for at most 90 days.
+- **No status table.** Status lives in the workflow: the `getState` Query serves it live, the `OnboardingStatus` Search Attribute indexes it, and the workflow history is the audit record. Temporal Cloud keeps closed histories for at most 90 days, so long-term compliance retention comes from [Workflow History Export](https://docs.temporal.io/cloud/export) to S3, not from code.
 - **No secrets in manifests.** Pods read the Temporal API key and the database credentials from Secrets Manager through an IAM role bound to their service account.
