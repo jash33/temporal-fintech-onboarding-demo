@@ -32,8 +32,9 @@ export interface KycResult {
   riskScore: number; // 0-100
 }
 
-// The mock vendor's scoring, so the demo is predictable: "Risky" in the name -> high risk.
-export const mockVendorScore = (applicantName: string) => (/risky/i.test(applicantName) ? 72 : 18);
+// The mock vendor's scoring. Application IDs end in a random hex character, and
+// one ending in 0, 9, a or b (4 of 16, about 1 in 4) scores high and goes to review.
+export const mockVendorScore = (applicationId: string) => (/[09ab]$/i.test(applicationId) ? 72 : 18);
 
 export interface ReviewDecision {
   decision: 'APPROVE' | 'REJECT';
