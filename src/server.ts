@@ -11,7 +11,7 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 import { Hono } from 'hono';
 import { connectionOptions, temporalConfig } from './connection';
-import { getState, kycVendorResponded, submitReview } from './onboarding';
+import { getState, kycVendorResponded, submitReview } from './messages';
 import { loadSecretsIntoEnv } from './secrets';
 import { ONBOARDING_STATUS, TASK_QUEUE, workflowIdFor, type Application, type ReviewDecision } from './shared';
 
@@ -46,11 +46,12 @@ async function main() {
   // Start onboarding. The workflow ID is the application ID, so submitting the
   // same application twice is rejected by the Temporal server itself.
   app.post('/runWorkflow', async (c) => {
-    const app: Application = await c.req.json();
-    if (!Number.isInteger(app.mockRiskScore) || app.mockRiskScore < 0 || app.mockRiskScore > 100) {
+    const application: Application = await c.req.json();
+    const score = application.mockRiskScore;
+    if (!Number.isInteger(score) || score < 0 || score > 100) {
       return c.json({ error: 'The KYC score must be a whole number from 0 to 100' }, 400);
     }
-    const workflowId = workflowIdFor(app.applicationId);
+    const workflowId = workflowIdFor(application.applicationId);
     try {
       await client.workflow.start('onboardingWorkflow', {
         taskQueue: TASK_QUEUE,
@@ -58,15 +59,15 @@ async function main() {
         // While a run is open, a second start with the same ID always fails.
         // REJECT_DUPLICATE extends that to closed runs, within the retention period.
         workflowIdReusePolicy: 'REJECT_DUPLICATE',
-        args: [app],
+        args: [application],
         // Memo: unindexed metadata shown in the list below and in the Temporal UI.
-        memo: { applicantName: app.applicantName },
+        memo: { applicantName: application.applicantName },
       });
       // start() returns as soon as the server has recorded the start; it doesn't wait for the result.
-      return c.json({ workflowId, message: `Application ${app.applicationId} submitted` });
+      return c.json({ workflowId, message: `Application ${application.applicationId} submitted` });
     } catch (err) {
       if (err instanceof WorkflowExecutionAlreadyStartedError) {
-        return c.json({ workflowId, message: `Application ${app.applicationId} was already submitted: duplicate ignored` });
+        return c.json({ workflowId, message: `Application ${application.applicationId} was already submitted: duplicate ignored` });
       }
       return c.json({ error: messageOf(err) }, 500);
     }

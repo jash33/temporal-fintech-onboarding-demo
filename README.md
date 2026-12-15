@@ -20,6 +20,7 @@ Temporal Cloud settings from `.env` (see `.env.example` and `src/connection.ts`)
 | File                          | What it shows                                                                                                   |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `src/onboarding.ts`           | The whole business process: retry policy, KYC check, reviewer Update + validator, review timer, status Query, Search Attribute. |
+| `src/messages.ts`             | The workflow's Query, Update and Signal definitions, shared by the workflow, the server and the KYC activity.   |
 | `src/activities.ts`           | Every side effect, each idempotent: a KYC call that heartbeats and sends an idempotency key, a review-queue row and an account keyed on application ID. |
 | `src/worker.ts`               | Worker setup. Its identity includes the pod name, so the Temporal UI shows which pod ran each task.            |
 | `src/server.ts`               | The demo app's backend: the Temporal Client. Start, reviewer Update, status Query, and a visibility list.     |
