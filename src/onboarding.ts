@@ -88,7 +88,12 @@ export async function onboardingWorkflow(application: Application): Promise<Onbo
     },
     {
       // Runs first. Throwing here rejects the Update without touching history.
-      validator: (_decision) => {
+      validator: (decision) => {
+        // The TypeScript type isn't checked at runtime, and the workflow treats
+        // anything other than REJECT as approval, so reject any other value here.
+        if (decision?.decision !== 'APPROVE' && decision?.decision !== 'REJECT') {
+          throw new Error('Invalid review decision');
+        }
         if (state.status !== 'AWAITING_REVIEW') {
           throw new Error(`Application is ${state.status}, not awaiting review`);
         }
