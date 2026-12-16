@@ -143,9 +143,11 @@ export async function onboardingWorkflow(application: Application): Promise<Onbo
   addAuditEntry(describeKycResult(kyc));
 
   // Step 2: manual compliance review. Every application gets one; the
-  // reviewer sees the vendor's risk score.
-  setStatus('AWAITING_REVIEW', `Queued for compliance review (risk ${kyc.riskScore})`);
+  // reviewer sees the vendor's risk score. The status changes only once the
+  // queue write succeeds, so the workflow never shows AWAITING_REVIEW (or
+  // accepts a decision) while the item isn't in the queue yet.
   await enqueueForReview(applicationId, `Risk ${kyc.riskScore}`);
+  setStatus('AWAITING_REVIEW', `Queued for compliance review (risk ${kyc.riskScore})`);
 
   // A durable timer: the workflow can wait 2 days here with no worker holding
   // anything. The reviewer's Update sets `reviewDecision`, which ends the wait.
