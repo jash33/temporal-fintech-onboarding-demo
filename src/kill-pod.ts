@@ -38,7 +38,7 @@ async function main() {
     return;
   }
   await connection.close();
-  throw new Error('No KYC check is running right now. Generate an application, then run this before you click Trigger vendor response.');
+  throw new Error('No KYC check is running right now. Generate an application, then run this before you click Simulate KYC response.');
 }
 
 main().catch((err) => {

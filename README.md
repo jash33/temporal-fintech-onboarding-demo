@@ -77,12 +77,12 @@ Keep the Temporal Cloud UI open beside it (the "Ops view" link in the page heade
 - **Generate Application** has a **Generate** button. Each click starts one workflow, with a name from Faker and a generated ID. Click it as often as you like.
 - **Details** shows the selected application, read with the `getState` Query once a second.
 - **Submitted Applications (last hour)** lists onboardings from Temporal's visibility store, with their `OnboardingStatus`.
-  Rows in `KYC_CHECKING` get a **Trigger vendor response** button, which tells the mock vendor to answer.
+  Rows in `KYC_CHECKING` get a **Simulate KYC response** button, which tells the mock vendor to answer.
   Rows that are `AWAITING_REVIEW` get Approve and Reject buttons, which send the `submitReview` Update with the
   decision. Click any row to show its status.
 
 The KYC check is one activity, `runKycCheck`. It sends the check to the mock vendor with the idempotency key
-`onboarding-<application ID>:kyc`, then waits, for as long as it takes, until you click **Trigger vendor response**.
+`onboarding-<application ID>:kyc`, then waits, for as long as it takes, until you click **Simulate KYC response**.
 The vendor returns a random risk score, which the reviewer sees. Every application then goes to manual review: there
 is no auto-approval. While it waits, the activity heartbeats every second with a 3-second heartbeat timeout (start-to-close is 10 minutes).
 
@@ -95,7 +95,7 @@ page's server can reach Temporal Cloud but not the private database, so the butt
 
 1. Click **Generate**. One workflow starts, with the application ID as its workflow ID. It goes to `KYC_CHECKING` and
    waits on the vendor.
-2. Click **Trigger vendor response**. The risk score lands in the audit trail and it goes to `AWAITING_REVIEW`.
+2. Click **Simulate KYC response**. The risk score lands in the audit trail and it goes to `AWAITING_REVIEW`.
 3. UI: filter on `OnboardingStatus = "AWAITING_REVIEW"`, open the run and point at the 2-day review timer. No worker
    is holding it. (Say the other outcome in one line: no decision in 2 days expires the application.)
 4. Click **Approve**. The page shows "Recorded APPROVE for …", and status moves to `ACTIVE`.
@@ -115,7 +115,7 @@ before it can record the answer.
    force-deletes that pod with `--grace-period=0`. Kubernetes replaces the pod.
 4. UI: a few seconds later the pending activity shows attempt 2 with a different worker identity, the other pod.
    Nobody wrote retry code.
-5. Click **Trigger vendor response**. The audit line on the page reads "Answered on attempt 2 (…); the vendor got 2
+5. Click **Simulate KYC response**. The audit line on the page reads "Answered on attempt 2 (…); the vendor got 2
    requests with one key and ran 1 check". The retry sent the same key, so the vendor ran one check and bills once.
 6. It goes to `AWAITING_REVIEW` like any other application. Click **Approve**: `ACTIVE`. After recovery it is the
    happy path again.

@@ -94,6 +94,6 @@ export interface OnboardingState {
   status: Status;
   riskScore?: number;
   audit: AuditEntry[];
-  /** Demo only: the "Trigger vendor response" button was clicked. */
+  /** Demo only: the "Simulate KYC response" button was clicked. */
   kycVendorResponded: boolean;
 }

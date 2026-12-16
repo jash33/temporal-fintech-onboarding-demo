@@ -65,7 +65,7 @@ async function sendKycRequest(idempotencyKey: string): Promise<KycCheckRow> {
 }
 
 /**
- * Demo only: the mock vendor "answers" when the page's "Trigger vendor response"
+ * Demo only: the mock vendor "answers" when the page's "Simulate KYC response"
  * button signals the workflow. Until then, poll the workflow's getState Query
  * (an ordinary Temporal Client call, made from the worker).
  */

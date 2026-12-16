@@ -102,7 +102,7 @@ function renderList() {
             : r.onboardingStatus === 'AWAITING_REVIEW'
             ? '<button data-decision="APPROVE">Approve</button><button class="reject" data-decision="REJECT">Reject</button>'
             : r.onboardingStatus === 'KYC_CHECKING'
-              ? '<button data-vendor="1">Trigger vendor response</button>'
+              ? '<button data-vendor="1">Simulate KYC response</button>'
               : ''
         }</td>
       </tr>`,
