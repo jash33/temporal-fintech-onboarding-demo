@@ -59,6 +59,10 @@ npm run cloud:pods       # from the repo root: two kyc-worker pods, Running
   (needs the Temporal Cloud CLI extension).
 - **`CDK_ADMIN_PRINCIPAL_ARN`** is what lets _your_ kubectl in. For an SSO user, use the role ARN
   (`arn:aws:iam::<acct>:role/<RoleName>`), not the `assumed-role/...` session ARN that `aws sts get-caller-identity` prints.
+- **Synth output lives outside the repo.** `infra/cdk.json` sets `"output": "../../cdk-out"`, so CDK writes its assets
+  to a `cdk-out` folder next to the repo instead of `infra/cdk.out`. Inside the repo, VS Code's file watcher holds
+  the asset folders open on Windows and `cdk deploy` fails with `EPERM: operation not permitted, rename ...asset.<hash>.tmp`.
+  Safe to delete that folder any time.
 - **Intel Mac?** Set `CDK_NODE_ARCH=x86_64` so the image and nodes are amd64.
 
 ## 2. Demo script (~8 min, against the cloud)
