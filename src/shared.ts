@@ -37,6 +37,12 @@ export const ONBOARDING_STATUS = defineSearchAttributeKey('OnboardingStatus', Se
 /** How long a reviewer has to decide before the application expires. */
 export const REVIEW_SLA = '2 days';
 
+/**
+ * How long we chase the KYC vendor before giving up on it. Expiry is not a
+ * rejection: the application goes to a human reviewer instead.
+ */
+export const KYC_SLA = '3 days';
+
 // ─── Inputs and outputs ──────────────────────────────────────────────────────
 
 /** The workflow's input: one customer's application. */

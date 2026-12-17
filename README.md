@@ -84,15 +84,21 @@ Keep the Temporal Cloud UI open beside it (the "Ops view" link in the page heade
   Rows that are `AWAITING_REVIEW` get Approve and Reject buttons, which send the `submitReview` Update with the
   decision. Click any row to show its status.
 
-The KYC check is one activity, `runKycCheck`. It sends the check to the mock vendor with the idempotency key
-`onboarding-<application ID>:kyc`, then waits, for as long as it takes, until you click **Simulate KYC response**.
-The vendor returns a random risk score, which the reviewer sees. Every application then goes to manual review: there
-is no auto-approval. While it waits, the activity heartbeats every second with a 3-second heartbeat timeout (start-to-close is 10 minutes).
+The KYC check is one activity, `runKycCheck`. It submits the check to the mock vendor with the idempotency key
+`onboarding-<application ID>:kyc`, then long-polls the vendor once a second for the answer, because this vendor has no
+webhook. The vendor returns a random risk score, which the reviewer sees. Every application then goes to manual
+review: there is no auto-approval.
 
-The mock vendor is the `kyc_requests` table: one check per key, with a count of every request it receives. The button
-plays the vendor finishing the check: the server sends the demo-only `kycVendorResponded` Signal to the onboarding
-workflow, and `runKycCheck`, which polls the workflow's `getState` Query while it waits, sees it and returns. (The
-page's server can reach Temporal Cloud but not the private database, so the button goes through Temporal.)
+Holding a worker on that poll is what heartbeating Activities are for: it heartbeats every second against a 3-second
+heartbeat timeout, so a dead pod is noticed in three seconds (start-to-close is 10 minutes per attempt). The whole
+check, retries included, is capped by `scheduleToCloseTimeout: KYC_SLA` (3 days). If the vendor never answers, the
+application goes to a human reviewer rather than being rejected or chased forever.
+
+The mock vendor is the `kyc_requests` table: one check per key, with a count of every request it receives and a
+`risk_score` that starts empty. The button plays the vendor finishing the check: the server sends the
+`kycVendorResponded` Signal, whose handler runs the demo-only `simulateVendorAnswer` activity to write the score the
+real vendor would have written. `runKycCheck`'s poll then finds it and returns. (The page's server can reach Temporal
+Cloud but not the private database, so the button goes through Temporal and the write happens on a worker.)
 
 **Act 1: the happy path, one application through all four steps (4 min)**
 

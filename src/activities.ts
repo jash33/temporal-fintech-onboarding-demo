@@ -12,7 +12,6 @@ import { Context } from '@temporalio/activity';
 import { randomInt, randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import { db } from './fake-systems';
-import { getState } from './onboarding';
 import type { Application, KycResult } from './shared';
 
 // ─── KYC vendor ──────────────────────────────────────────────────────────────
@@ -29,13 +28,16 @@ export async function runKycCheck(application: Application): Promise<KycResult> 
   const context = Context.current();
   const { workflowId } = context.info.workflowExecution!;
 
-  const check = await sendKycRequest(`${workflowId}:kyc`);
+  const idempotencyKey = `${workflowId}:kyc`;
+  const check = await sendKycRequest(idempotencyKey);
 
-  await whileHeartbeating(context, () => waitForVendorResponse(context, workflowId));
+  const riskScore = await whileHeartbeating(context, () =>
+    waitForVendorResponse(context, idempotencyKey),
+  );
 
   return {
     vendorReference: check.vendor_reference,
-    riskScore: check.risk_score,
+    riskScore,
     vendorRequests: check.calls,
     attempt: context.info.attempt,
     worker: `${process.pid}@${hostname()}`, // matches the worker identity in the Temporal UI
@@ -44,13 +46,12 @@ export async function runKycCheck(application: Application): Promise<KycResult> 
 
 interface KycCheckRow {
   vendor_reference: string;
-  risk_score: number;
   calls: number;
 }
 
 /**
  * The mock vendor's "POST /checks". `kyc_requests` stands in for the VENDOR's
- * database, not ours: the first request creates the check and its risk score,
+ * database, not ours: the first request creates the check with no answer yet,
  * and a retry with the same key finds it and only adds to the request count.
  *
  * So `calls` is the vendor counting requests it received, which is why we keep
@@ -59,25 +60,47 @@ interface KycCheckRow {
  */
 async function sendKycRequest(idempotencyKey: string): Promise<KycCheckRow> {
   const [check] = await db().query<KycCheckRow>(
-    `INSERT INTO kyc_requests (idempotency_key, vendor_reference, risk_score)
-     VALUES ($1, $2, $3)
+    `INSERT INTO kyc_requests (idempotency_key, vendor_reference)
+     VALUES ($1, $2)
      ON CONFLICT (idempotency_key) DO UPDATE SET calls = kyc_requests.calls + 1
-     RETURNING vendor_reference, risk_score, calls`,
-    [idempotencyKey, `kyc_${randomUUID().slice(0, 8)}`, randomInt(0, 101)],
+     RETURNING vendor_reference, calls`,
+    [idempotencyKey, `kyc_${randomUUID().slice(0, 8)}`],
   );
   return check;
 }
 
 /**
- * Demo only: the mock vendor "answers" when the page's "Simulate KYC response"
- * button signals the workflow. Until then, poll the workflow's getState Query
- * (an ordinary Temporal Client call, made from the worker).
+ * Long-poll the vendor for the answer to a check we submitted.
+ *
+ * The vendor has no webhook, so we ask it once a second until `risk_score` is
+ * filled in. Holding a worker on a poll like this is what heartbeating
+ * Activities are for; the heartbeats run on their own timer, so a slow poll
+ * can't look like a dead worker.
  */
-async function waitForVendorResponse(context: Context, workflowId: string): Promise<void> {
-  const onboarding = context.client.workflow.getHandle(workflowId);
-  while (!(await onboarding.query(getState)).kycVendorResponded) {
+async function waitForVendorResponse(context: Context, idempotencyKey: string): Promise<number> {
+  for (;;) {
+    const [answer] = await db().query<{ risk_score: number | null }>(
+      `SELECT risk_score FROM kyc_requests WHERE idempotency_key = $1`,
+      [idempotencyKey],
+    );
+    if (answer?.risk_score !== null && answer?.risk_score !== undefined) return answer.risk_score;
     await context.sleep(1000);
   }
+}
+
+/**
+ * DEMO ONLY. Plays the vendor finishing its check, by writing the answer the
+ * real vendor would have written. Nothing in production calls this: the page's
+ * "Simulate KYC response" button does, through the kycVendorResponded Signal.
+ *
+ * Only the first call sets a score, so repeats can't change an answer already given.
+ */
+export async function simulateVendorAnswer(idempotencyKey: string): Promise<void> {
+  await db().query(
+    `UPDATE kyc_requests SET risk_score = $2
+     WHERE idempotency_key = $1 AND risk_score IS NULL`,
+    [idempotencyKey, randomInt(0, 101)],
+  );
 }
 
 /**
