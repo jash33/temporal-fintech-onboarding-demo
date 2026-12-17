@@ -20,8 +20,8 @@ import type * as activities from "./activities";
 import {
   ONBOARDING_STATUS,
   REVIEW_SLA,
+  describeKycResult,
   type Application,
-  type KycResult,
   type OnboardingResult,
   type OnboardingState,
   type ReviewDecision,
@@ -132,14 +132,10 @@ export async function onboardingWorkflow(
   );
 
   // ── Status and audit trail ──
-  // The status lives only in workflow state: no activity, no status table.
-  // The Query serves it live, and the workflow history is the audit record.
 
-  /** Move to a new status, log it, and update the Search Attribute. */
+  /** Update the workflow's state variable and the Search Attribute. */
   function setStatus(status: Status, detail: string): void {
     state.status = status;
-    // `new Date()` is safe in workflow code: the SDK replaces it with the
-    // workflow task's start time, which is recorded, so replay gets the same value.
     state.audit.push({ at: new Date().toISOString(), status, detail });
     upsertSearchAttributes([{ key: ONBOARDING_STATUS, value: status }]);
   }
@@ -186,26 +182,15 @@ export async function onboardingWorkflow(
   if (!decidedInTime) {
     return finish("EXPIRED", `No reviewer decision within ${REVIEW_SLA}`);
   }
+
   if (reviewDecision!.decision === "REJECT") {
     return finish("REJECTED", "Rejected by reviewer");
   }
+
   setStatus("APPROVED", "Approved by reviewer");
 
   // Step 3: open the account.
   setStatus("ACTIVATING", "Opening account");
   const accountId = await activateAccount(applicationId);
   return finish("ACTIVE", `Account ${accountId} opened`, accountId);
-}
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-/** The audit line for a finished KYC check, showing how many retries it took. */
-function describeKycResult(kyc: KycResult): string {
-  const requests =
-    kyc.vendorRequests === 1 ? "1 request" : `${kyc.vendorRequests} requests`;
-  return (
-    `KYC check ${kyc.vendorReference}: risk ${kyc.riskScore}. ` +
-    `Answered on attempt ${kyc.attempt} (${kyc.worker}); ` +
-    `the vendor got ${requests} with one key and ran 1 check`
-  );
 }

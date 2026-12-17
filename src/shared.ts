@@ -58,6 +58,16 @@ export interface KycResult {
   worker: string;
 }
 
+/** The audit line for a finished KYC check, showing how many retries it took. */
+export function describeKycResult(kyc: KycResult): string {
+  const requests = kyc.vendorRequests === 1 ? '1 request' : `${kyc.vendorRequests} requests`;
+  return (
+    `KYC check ${kyc.vendorReference}: risk ${kyc.riskScore}. ` +
+    `Answered on attempt ${kyc.attempt} (${kyc.worker}); ` +
+    `the vendor got ${requests} with one key and ran 1 check`
+  );
+}
+
 /** A compliance reviewer's decision, sent to the workflow as an Update. */
 export interface ReviewDecision {
   decision: 'APPROVE' | 'REJECT';
