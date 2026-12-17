@@ -6,6 +6,7 @@ account. The KYC vendor answers by webhook, which reaches the workflow as a Sign
 an Update. Both waits are durable timers, so an application can sit for days without holding a worker. The workflow
 is in `src/onboarding.ts` and its side effects are in `src/activities.ts`.
 
-**Where it runs:** Temporal Cloud hosts the namespace. The workers run as two pods on AWS EKS, and the stand-in
-KYC vendor, review queue and account service are tables in one RDS Postgres database (`infra/` is the CDK for this).
-The demo page and its small server (`ui/`, `src/server.ts`) run locally and talk only to Temporal Cloud.
+**Where it runs:** Temporal Cloud hosts the namespace. The worker runs locally, and the stand-in KYC vendor, review
+queue and account service are tables in a local Postgres database (Docker). The demo page and its small server
+(`ui/`, `src/server.ts`) also run locally and talk only to Temporal Cloud. `infra/` holds an optional AWS CDK stack
+that runs the workers on EKS with RDS Postgres instead.
