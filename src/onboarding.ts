@@ -38,10 +38,6 @@ const retryForever: RetryPolicy = {
   maximumInterval: "1 minute",
 };
 
-/**
- * Quick calls. If a pod dies mid-call, the attempt times out after 30 seconds
- * and Temporal retries it on a surviving pod.
- */
 const { enqueueForReview, activateAccount } = proxyActivities<
   typeof activities
 >({
@@ -49,12 +45,6 @@ const { enqueueForReview, activateAccount } = proxyActivities<
   retry: retryForever,
 });
 
-/**
- * The KYC call waits on the vendor for as long as it takes (up to 10 minutes
- * per attempt) and heartbeats every second. If its pod dies, the heartbeats
- * stop, and after 3 seconds Temporal retries it on another pod. Without the
- * heartbeat, Temporal would wait out the full 10 minutes.
- */
 const { runKycCheck } = proxyActivities<typeof activities>({
   startToCloseTimeout: "10 minutes",
   heartbeatTimeout: "3 seconds",
@@ -64,22 +54,15 @@ const { runKycCheck } = proxyActivities<typeof activities>({
 // Query workflow state
 export const getState = defineQuery<OnboardingState>("getState");
 
-/**
- * An Update (not a Signal) so the reviewer gets an answer right away, and the
- * validator turns away bad or duplicate decisions before they reach history:
- * a rejected Update leaves no event at all.
- */
+// For people submitting manual reviews.
 export const submitReview = defineUpdate<string, [ReviewDecision]>(
   "submitReview",
 );
 
-/**
- * Demo only: the page's "Simulate KYC response" button, playing the vendor
- * finishing its check. In production the vendor's webhook would carry the result.
- */
+// our UI button fires this "response".
 export const kycVendorResponded = defineSignal("kycVendorResponded");
 
-// ─── The workflow ────────────────────────────────────────────────────────────
+// ─── The workflow ──────
 
 export async function onboardingWorkflow(
   application: Application,
