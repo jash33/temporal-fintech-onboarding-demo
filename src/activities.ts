@@ -9,35 +9,33 @@
  * keyed on something stable, and safe to repeat.
  */
 import { Context } from '@temporalio/activity';
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import { db } from './fake-systems';
-import type { Application, KycResult } from './shared';
+import type { Application, KycSubmission } from './shared';
 
 // ─── KYC vendor ──────────────────────────────────────────────────────────────
 
 /**
- * Send the KYC check with our idempotency key, then wait for the vendor's
- * answer for as long as it takes.
+ * Submit the KYC check. The vendor acknowledges at once and answers later by
+ * webhook (see `kycResultReceived` in onboarding.ts), so this is a short call.
  *
- * However often this is retried (say the pod dies mid-call), every request
- * carries the same key, so the vendor runs ONE check per onboarding and bills
- * once: a retry just re-attaches to the check already running.
+ * However often this is retried (say the vendor timed out after it had already
+ * opened the check), every request carries the same key, so the vendor opens
+ * ONE check per onboarding and bills once: a retry gets the existing check back.
  */
-export async function runKycCheck(application: Application): Promise<KycResult> {
+export async function submitKycCheck(application: Application): Promise<KycSubmission> {
   const context = Context.current();
   const { workflowId } = context.info.workflowExecution!;
 
-  const idempotencyKey = `${workflowId}:kyc`;
-  const check = await sendKycRequest(idempotencyKey);
-
-  const riskScore = await whileHeartbeating(context, () =>
-    waitForVendorResponse(context, idempotencyKey),
-  );
+  const check = await sendKycRequest({
+    idempotencyKey: `${workflowId}:kyc`,
+    clientReference: workflowId, // the vendor echoes it in the webhook
+    applicantName: application.applicantName,
+  });
 
   return {
     vendorReference: check.vendor_reference,
-    riskScore,
     vendorRequests: check.calls,
     attempt: context.info.attempt,
     worker: `${process.pid}@${hostname()}`, // matches the worker identity in the Temporal UI
@@ -51,72 +49,26 @@ interface KycCheckRow {
 
 /**
  * The mock vendor's "POST /checks". `kyc_requests` stands in for the VENDOR's
- * database, not ours: the first request creates the check with no answer yet,
- * and a retry with the same key finds it and only adds to the request count.
+ * database, not ours: the first request opens the check, and a retry with the
+ * same key finds it and only adds to the request count.
  *
  * So `calls` is the vendor counting requests it received, which is why we keep
  * it rather than leaning on Temporal. Our own retry count is
  * `context.info.attempt`; the gap between the two is the thing worth seeing.
  */
-async function sendKycRequest(idempotencyKey: string): Promise<KycCheckRow> {
+async function sendKycRequest(req: {
+  idempotencyKey: string;
+  clientReference: string;
+  applicantName: string;
+}): Promise<KycCheckRow> {
   const [check] = await db().query<KycCheckRow>(
-    `INSERT INTO kyc_requests (idempotency_key, vendor_reference)
-     VALUES ($1, $2)
+    `INSERT INTO kyc_requests (idempotency_key, vendor_reference, client_reference)
+     VALUES ($1, $2, $3)
      ON CONFLICT (idempotency_key) DO UPDATE SET calls = kyc_requests.calls + 1
      RETURNING vendor_reference, calls`,
-    [idempotencyKey, `kyc_${randomUUID().slice(0, 8)}`],
+    [req.idempotencyKey, `kyc_${randomUUID().slice(0, 8)}`, req.clientReference],
   );
   return check;
-}
-
-/**
- * Long-poll the vendor for the answer to a check we submitted.
- *
- * The vendor has no webhook, so we ask it once a second until `risk_score` is
- * filled in. Holding a worker on a poll like this is what heartbeating
- * Activities are for; the heartbeats run on their own timer, so a slow poll
- * can't look like a dead worker.
- */
-async function waitForVendorResponse(context: Context, idempotencyKey: string): Promise<number> {
-  for (;;) {
-    const [answer] = await db().query<{ risk_score: number | null }>(
-      `SELECT risk_score FROM kyc_requests WHERE idempotency_key = $1`,
-      [idempotencyKey],
-    );
-    if (answer?.risk_score !== null && answer?.risk_score !== undefined) return answer.risk_score;
-    await context.sleep(1000);
-  }
-}
-
-/**
- * DEMO ONLY. Plays the vendor finishing its check, by writing the answer the
- * real vendor would have written. Nothing in production calls this: the page's
- * "Simulate KYC response" button does, through the kycVendorResponded Signal.
- *
- * Only the first call sets a score, so repeats can't change an answer already given.
- */
-export async function simulateVendorAnswer(idempotencyKey: string): Promise<void> {
-  await db().query(
-    `UPDATE kyc_requests SET risk_score = $2
-     WHERE idempotency_key = $1 AND risk_score IS NULL`,
-    [idempotencyKey, randomInt(0, 101)],
-  );
-}
-
-/**
- * Heartbeat every second while `work` runs. Heartbeats tell Temporal this
- * worker is alive: if the pod dies they stop, and Temporal retries the activity
- * on another pod within the heartbeat timeout. They run on their own timer, so
- * a slow poll can't look like a dead worker.
- */
-async function whileHeartbeating<T>(context: Context, work: () => Promise<T>): Promise<T> {
-  context.heartbeat();
-  const timer = setInterval(() => context.heartbeat(), 1000);
-  try {
-    return await work();
-  } finally {
-    clearInterval(timer);
-  }
 }
 
 // ─── Compliance review queue ─────────────────────────────────────────────────

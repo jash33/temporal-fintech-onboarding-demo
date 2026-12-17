@@ -11,9 +11,10 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 import { Hono } from 'hono';
 import { connectionOptions, temporalConfig } from './connection';
-import { getState, kycVendorResponded, submitReview } from './onboarding';
+import { randomInt } from 'node:crypto';
+import { getState, kycResultReceived, submitReview } from './onboarding';
 import { loadSecretsIntoEnv } from './secrets';
-import { ONBOARDING_STATUS, TASK_QUEUE, workflowIdFor, type Application, type ReviewDecision } from './shared';
+import { ONBOARDING_STATUS, TASK_QUEUE, workflowIdFor, type Application, type KycWebhook, type ReviewDecision } from './shared';
 
 const PORT = Number(process.env.PORT ?? 3000);
 
@@ -84,13 +85,36 @@ async function main() {
     }
   });
 
-  // The "Simulate KYC response" button: plays the KYC vendor finishing the
-  // check, by signalling the onboarding workflow. The KYC activity sees it and returns.
-  app.post('/vendorRespond', async (c) => {
-    const { applicationId }: { applicationId: string } = await c.req.json();
+  // The KYC vendor's webhook receiver. It turns the webhook into a Signal on
+  // the onboarding named by clientReference (the workflow ID we sent with the
+  // check). signal() returns once Temporal has stored it durably, with no
+  // worker needed, so we can answer 200 even if every worker is down; on any
+  // error we answer 5xx and the vendor redelivers. In production this route
+  // would first verify the vendor's webhook signature.
+  async function deliverKycWebhook(webhook: KycWebhook) {
+    await client.workflow.getHandle(webhook.clientReference).signal(kycResultReceived, webhook);
+  }
+
+  app.post('/webhooks/kyc', async (c) => {
     try {
-      await client.workflow.getHandle(workflowIdFor(applicationId)).signal(kycVendorResponded);
-      return c.json({ message: `KYC vendor answered for ${applicationId}` });
+      await deliverKycWebhook(await c.req.json());
+      return c.json({ received: true });
+    } catch (err) {
+      return c.json({ error: messageOf(err) }, 500);
+    }
+  });
+
+  // DEMO ONLY: the page's "Send KYC webhook" button plays the vendor finishing
+  // its check, and sends the same webhook the vendor would.
+  app.post('/simulateKycWebhook', async (c) => {
+    const { applicationId }: { applicationId: string } = await c.req.json();
+    const riskScore = randomInt(0, 101);
+    try {
+      await deliverKycWebhook({
+        clientReference: workflowIdFor(applicationId),
+        riskScore,
+      });
+      return c.json({ message: `KYC webhook delivered for ${applicationId}: risk ${riskScore}` });
     } catch (err) {
       return c.json({ error: messageOf(err) }, 400);
     }

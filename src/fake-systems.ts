@@ -13,7 +13,9 @@ const SCHEMA = `
   -- (calls = requests received for the key; a retry adds a request, never a check)
   CREATE TABLE IF NOT EXISTS kyc_requests (
     idempotency_key TEXT PRIMARY KEY, vendor_reference TEXT,
-    risk_score INTEGER, calls INTEGER DEFAULT 1);
+    calls INTEGER DEFAULT 1);
+  -- the workflow ID we send, which the vendor echoes back in its webhook
+  ALTER TABLE kyc_requests ADD COLUMN IF NOT EXISTS client_reference TEXT;
   -- Compliance review queue (what the reviewer UI reads)
   CREATE TABLE IF NOT EXISTS review_queue (
     application_id TEXT PRIMARY KEY, workflow_id TEXT, reason TEXT,
