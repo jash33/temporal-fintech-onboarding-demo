@@ -38,8 +38,8 @@ export const ONBOARDING_STATUS = defineSearchAttributeKey('OnboardingStatus', Se
 export const REVIEW_SLA = '2 days';
 
 /**
- * How long we chase the KYC vendor before giving up on it. Expiry is not a
- * rejection: the application goes to a human reviewer instead.
+ * How long we wait for the KYC vendor's webhook before giving up on it. Expiry
+ * is not a rejection: the application goes to a human reviewer instead.
  */
 export const KYC_SLA = '3 days';
 
@@ -51,27 +51,35 @@ export interface Application {
   applicantName: string;
 }
 
-/** What the KYC vendor returns when a check finishes. */
-export interface KycResult {
+/** What submitKycCheck returns: the vendor accepted the check and will answer later. */
+export interface KycSubmission {
   vendorReference: string;
-  /** 0 to 100. */
-  riskScore: number;
   /** How many requests the vendor received with this idempotency key. */
   vendorRequests: number;
-  /** Which activity attempt got the answer. */
+  /** Which activity attempt got the vendor's acknowledgement. */
   attempt: number;
   /** The worker (pid@pod) that ran that attempt. */
   worker: string;
 }
 
-/** The audit line for a finished KYC check, showing how many retries it took. */
-export function describeKycResult(kyc: KycResult): string {
+/** The audit line for a submitted KYC check, showing how many retries it took. */
+export function describeKycSubmission(kyc: KycSubmission): string {
   const requests = kyc.vendorRequests === 1 ? '1 request' : `${kyc.vendorRequests} requests`;
   return (
-    `KYC check ${kyc.vendorReference}: risk ${kyc.riskScore}. ` +
-    `Answered on attempt ${kyc.attempt} (${kyc.worker}); ` +
-    `the vendor got ${requests} with one key and ran 1 check`
+    `KYC check ${kyc.vendorReference} accepted by the vendor on attempt ${kyc.attempt} (${kyc.worker}); ` +
+    `the vendor got ${requests} with one key and opened 1 check. Waiting for its webhook`
   );
+}
+
+/**
+ * The KYC vendor's webhook body when a check finishes. `clientReference` is
+ * the workflow ID we sent with the check, so the receiver knows which
+ * onboarding to signal without a lookup table.
+ */
+export interface KycWebhook {
+  clientReference: string;
+  /** 0 to 100. */
+  riskScore: number;
 }
 
 /** A compliance reviewer's decision, sent to the workflow as an Update. */
@@ -110,6 +118,4 @@ export interface OnboardingState {
   status: Status;
   riskScore?: number;
   audit: AuditEntry[];
-  /** Demo only: the "Simulate KYC response" button was clicked. */
-  kycVendorResponded: boolean;
 }

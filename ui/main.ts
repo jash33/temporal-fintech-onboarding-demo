@@ -58,10 +58,11 @@ $('list').addEventListener('click', async (e) => {
     clicked.add(applicationId);
     renderList();
     const data = target.dataset.vendor
-      ? await api('/vendorRespond', { applicationId }) // plays the KYC vendor finishing the check
+      ? await api('/simulateKycWebhook', { applicationId }) // plays the KYC vendor's webhook: a Signal, stored even with no worker up
       : await api('/submitReview', { applicationId, decision }); // synchronous: the handler's message, or the validator's error
     show($('review-result'), data);
-    if (data.error) clicked.delete(applicationId);
+    // A webhook can be sent again (vendors redeliver), so its button comes back.
+    if (data.error || target.dataset.vendor) clicked.delete(applicationId);
   }
   selected = applicationId;
 });
@@ -102,7 +103,7 @@ function renderList() {
             : r.onboardingStatus === 'AWAITING_REVIEW'
             ? '<button data-decision="APPROVE">Approve</button><button class="reject" data-decision="REJECT">Reject</button>'
             : r.onboardingStatus === 'KYC_CHECKING'
-              ? '<button data-vendor="1">Simulate KYC response</button>'
+              ? '<button data-vendor="1">Send KYC webhook</button>'
               : ''
         }</td>
       </tr>`,
@@ -135,10 +136,18 @@ async function refreshStatus() {
     .join('');
 }
 
-// One poll at a time, so a slow response can never land after a newer one.
-async function poll() {
-  await Promise.all([refreshList(), refreshStatus()]).catch(console.error);
+// One poll at a time per loop, so a slow response can never land after a newer one.
+// Two loops: the Query needs a worker and the list doesn't, so with every worker
+// down the list keeps updating while the Query waits.
+async function pollList() {
+  await refreshList().catch(console.error);
   renderList();
-  setTimeout(poll, 1000);
+  setTimeout(pollList, 1000);
 }
-poll();
+async function pollStatus() {
+  await refreshStatus().catch(console.error);
+  renderList();
+  setTimeout(pollStatus, 1000);
+}
+pollList();
+pollStatus();

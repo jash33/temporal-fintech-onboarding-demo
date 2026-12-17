@@ -3,11 +3,14 @@
  *
  * application submitted → KYC check → manual review → activate account
  *
+ * The KYC vendor works like most real ones: we submit a check, it answers
+ * minutes to days later by webhook, and the webhook reaches this workflow as a
+ * Signal. While it waits, no worker is holding anything.
+ *
  * the workflow doesn't really start in earnest until line 170. Everything above that is defining helper functions and setting up handlers.
  */
 
 import {
-  ActivityFailure,
   condition,
   defineQuery,
   defineSignal,
@@ -22,10 +25,9 @@ import {
   KYC_SLA,
   ONBOARDING_STATUS,
   REVIEW_SLA,
-  describeKycResult,
-  workflowIdFor,
+  describeKycSubmission,
   type Application,
-  type KycResult,
+  type KycWebhook,
   type OnboardingResult,
   type OnboardingState,
   type ReviewDecision,
@@ -42,28 +44,10 @@ const retryForever: RetryPolicy = {
   maximumInterval: "1 minute",
 };
 
-const { enqueueForReview, activateAccount } = proxyActivities<
+// Every activity is a short call to another system, so one setting covers them all.
+const { submitKycCheck, enqueueForReview, activateAccount } = proxyActivities<
   typeof activities
 >({
-  startToCloseTimeout: "30 seconds",
-  retry: retryForever,
-});
-
-/**
- * The KYC poll holds a worker, so it heartbeats: three seconds of silence means
- * the pod is gone and Temporal retries on another one. scheduleToCloseTimeout
- * caps the WHOLE thing, retries included, so a vendor that never answers runs
- * out of road instead of being chased forever.
- */
-const { runKycCheck } = proxyActivities<typeof activities>({
-  startToCloseTimeout: "10 minutes",
-  scheduleToCloseTimeout: KYC_SLA,
-  heartbeatTimeout: "3 seconds",
-  retry: retryForever,
-});
-
-/** Demo only: the "Simulate KYC response" button, run from the Signal handler. */
-const { simulateVendorAnswer } = proxyActivities<typeof activities>({
   startToCloseTimeout: "30 seconds",
   retry: retryForever,
 });
@@ -76,8 +60,10 @@ export const submitReview = defineUpdate<string, [ReviewDecision]>(
   "submitReview",
 );
 
-// our UI button fires this "response".
-export const kycVendorResponded = defineSignal("kycVendorResponded");
+// The KYC vendor's webhook, delivered by the webhook receiver (server.ts).
+// A Signal, not an Update: Temporal stores it durably even when no worker is
+// running, so the receiver can acknowledge the vendor straight away.
+export const kycResultReceived = defineSignal<[KycWebhook]>("kycResultReceived");
 
 // ─── The workflow ──────
 
@@ -90,18 +76,26 @@ export async function onboardingWorkflow(
     applicationId,
     status: "SUBMITTED",
     audit: [],
-    kycVendorResponded: false,
   };
 
   let reviewDecision: ReviewDecision | undefined;
+  let kycAnswer: KycWebhook | undefined;
 
   // Query
   setHandler(getState, () => state);
 
-  // Signal
-  setHandler(kycVendorResponded, async () => {
-    state.kycVendorResponded = true;
-    await simulateVendorAnswer(`${workflowIdFor(applicationId)}:kyc`);
+  // Signal. Vendors deliver webhooks at least once, so the first answer wins
+  // and a repeat is only noted in the audit trail.
+  setHandler(kycResultReceived, (webhook) => {
+    if (kycAnswer) {
+      state.audit.push({
+        at: new Date().toISOString(),
+        status: state.status,
+        detail: `Duplicate KYC webhook ignored (risk ${webhook.riskScore})`,
+      });
+      return;
+    }
+    kycAnswer = webhook;
   });
 
   // Update
@@ -156,28 +150,28 @@ export async function onboardingWorkflow(
 
   setStatus("SUBMITTED", "Application received from signup service");
 
-  // Step 1: KYC check. The Activity long-polls the vendor and heartbeats while
-  // it does, so a dead pod is noticed in three seconds and retried on another.
-  setStatus("KYC_CHECKING", "KYC check sent to the vendor");
-  let kyc: KycResult | undefined;
-  try {
-    kyc = await runKycCheck(application);
-    state.riskScore = kyc.riskScore;
-    state.audit.push({
-      at: new Date().toISOString(), // new Date() is safe here because the TS SDK runs this workflow code in a sandbox where this becomes deterministic.
-      status: state.status,
-      detail: describeKycResult(kyc),
-    });
-  } catch (err) {
-    // Timed out: the vendor never answered, so put a human on it. Adding
-    // nonRetryableErrorTypes would land "answered no" here too.
-    if (!(err instanceof ActivityFailure)) throw err;
-    state.audit.push({
-      at: new Date().toISOString(), // new Date() is safe here because the TS SDK runs this workflow code in a sandbox where this becomes deterministic.
-      status: state.status,
-      detail: `KYC vendor did not answer within ${KYC_SLA}`,
-    });
-  }
+  // Step 1: KYC check. Submit it (a quick call with an idempotency key), then
+  // wait for the vendor's webhook. The wait is a durable timer, not a worker:
+  // pods can restart or all be down while the vendor works.
+  setStatus("KYC_CHECKING", "Sending KYC check to the vendor");
+  const submitted = await submitKycCheck(application);
+  state.audit.push({
+    at: new Date().toISOString(), // new Date() is safe here because the TS SDK runs this workflow code in a sandbox where this becomes deterministic.
+    status: state.status,
+    detail: describeKycSubmission(submitted),
+  });
+
+  const answered = await condition(() => kycAnswer !== undefined, KYC_SLA);
+  const kyc = answered ? kycAnswer : undefined;
+  if (kyc) state.riskScore = kyc.riskScore;
+  state.audit.push({
+    at: new Date().toISOString(),
+    status: state.status,
+    detail: kyc
+      ? `KYC webhook for ${submitted.vendorReference}: risk ${kyc.riskScore}`
+      : // Not a rejection: a human looks at it instead of chasing the vendor forever.
+        `KYC vendor did not answer within ${KYC_SLA}`,
+  });
 
   // Step 2: manual compliance review, whichever way KYC went.
   const reason = kyc ? `risk ${kyc.riskScore}` : "no KYC answer";
