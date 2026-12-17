@@ -12,7 +12,7 @@ import { Context } from '@temporalio/activity';
 import { randomInt, randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import { db } from './fake-systems';
-import { getState } from './messages';
+import { getState } from './onboarding';
 import type { Application, KycResult } from './shared';
 
 // ─── KYC vendor ──────────────────────────────────────────────────────────────
@@ -49,9 +49,13 @@ interface KycCheckRow {
 }
 
 /**
- * The mock vendor's "POST /checks". It is a Postgres table that counts every
- * request per key: the first request creates the check and its risk score, and
- * a retry with the same key finds it and only adds to the request count.
+ * The mock vendor's "POST /checks". `kyc_requests` stands in for the VENDOR's
+ * database, not ours: the first request creates the check and its risk score,
+ * and a retry with the same key finds it and only adds to the request count.
+ *
+ * So `calls` is the vendor counting requests it received, which is why we keep
+ * it rather than leaning on Temporal. Our own retry count is
+ * `context.info.attempt`; the gap between the two is the thing worth seeing.
  */
 async function sendKycRequest(idempotencyKey: string): Promise<KycCheckRow> {
   const [check] = await db().query<KycCheckRow>(

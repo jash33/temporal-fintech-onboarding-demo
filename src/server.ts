@@ -11,7 +11,7 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 import { Hono } from 'hono';
 import { connectionOptions, temporalConfig } from './connection';
-import { getState, kycVendorResponded, submitReview } from './messages';
+import { getState, kycVendorResponded, submitReview } from './onboarding';
 import { loadSecretsIntoEnv } from './secrets';
 import { ONBOARDING_STATUS, TASK_QUEUE, workflowIdFor, type Application, type ReviewDecision } from './shared';
 
