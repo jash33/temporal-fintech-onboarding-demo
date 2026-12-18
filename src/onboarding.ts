@@ -63,7 +63,8 @@ export const submitReview = defineUpdate<string, [ReviewDecision]>(
 // The KYC vendor's webhook, delivered by the webhook receiver (server.ts).
 // A Signal, not an Update: Temporal stores it durably even when no worker is
 // running, so the receiver can acknowledge the vendor straight away.
-export const kycResultReceived = defineSignal<[KycWebhook]>("kycResultReceived");
+export const kycResultReceived =
+  defineSignal<[KycWebhook]>("kycResultReceived");
 
 // ─── The workflow ──────
 
@@ -146,40 +147,38 @@ export async function onboardingWorkflow(
     return { applicationId, outcome, accountId };
   }
 
+  /** Add an audit entry without changing the status. */
+  function addAuditNote(detail: string): void {
+    state.audit.push({
+      at: new Date().toISOString(),
+      status: state.status,
+      detail,
+    });
+  }
+
   // ── The process ──
 
   setStatus("SUBMITTED", "Application received from signup service");
 
-  // Step 1: KYC check. Submit it (a quick call with an idempotency key), then
-  // wait for the vendor's webhook. The wait is a durable timer, not a worker:
-  // pods can restart or all be down while the vendor works.
+  // Step 1: KYC check.
   setStatus("KYC_CHECKING", "Sending KYC check to the vendor");
   const submitted = await submitKycCheck(application);
-  state.audit.push({
-    at: new Date().toISOString(), // new Date() is safe here because the TS SDK runs this workflow code in a sandbox where this becomes deterministic.
-    status: state.status,
-    detail: describeKycSubmission(submitted),
-  });
+  addAuditNote(describeKycSubmission(submitted));
 
   const answered = await condition(() => kycAnswer !== undefined, KYC_SLA);
   const kyc = answered ? kycAnswer : undefined;
   if (kyc) state.riskScore = kyc.riskScore;
-  state.audit.push({
-    at: new Date().toISOString(),
-    status: state.status,
-    detail: kyc
+  addAuditNote(
+    kyc
       ? `KYC webhook for ${submitted.vendorReference}: risk ${kyc.riskScore}`
-      : // Not a rejection: a human looks at it instead of chasing the vendor forever.
-        `KYC vendor did not answer within ${KYC_SLA}`,
-  });
+      : `KYC vendor did not answer within ${KYC_SLA}`,
+  );
 
   // Step 2: manual compliance review, whichever way KYC went.
   const reason = kyc ? `risk ${kyc.riskScore}` : "no KYC answer";
   await enqueueForReview(applicationId, reason);
   setStatus("AWAITING_REVIEW", `Queued for compliance review (${reason})`);
 
-  // A durable timer: the workflow can wait 2 days here with no worker holding
-  // anything. The reviewer's Update sets `reviewDecision`, which ends the wait.
   const decidedInTime = await condition(
     () => reviewDecision !== undefined,
     REVIEW_SLA,

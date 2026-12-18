@@ -8,11 +8,11 @@
  * Temporal runs an activity at least once, so every write here is idempotent:
  * keyed on something stable, and safe to repeat.
  */
-import { Context } from '@temporalio/activity';
-import { randomUUID } from 'node:crypto';
-import { hostname } from 'node:os';
-import { db } from './fake-systems';
-import type { Application, KycSubmission } from './shared';
+import { Context } from "@temporalio/activity";
+import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
+import { db } from "./fake-systems";
+import type { Application, KycSubmission } from "./shared";
 
 // ─── KYC vendor ──────────────────────────────────────────────────────────────
 
@@ -24,7 +24,9 @@ import type { Application, KycSubmission } from './shared';
  * opened the check), every request carries the same key, so the vendor opens
  * ONE check per onboarding and bills once: a retry gets the existing check back.
  */
-export async function submitKycCheck(application: Application): Promise<KycSubmission> {
+export async function submitKycCheck(
+  application: Application,
+): Promise<KycSubmission> {
   const context = Context.current();
   const { workflowId } = context.info.workflowExecution!;
 
@@ -66,7 +68,11 @@ async function sendKycRequest(req: {
      VALUES ($1, $2, $3)
      ON CONFLICT (idempotency_key) DO UPDATE SET calls = kyc_requests.calls + 1
      RETURNING vendor_reference, calls`,
-    [req.idempotencyKey, `kyc_${randomUUID().slice(0, 8)}`, req.clientReference],
+    [
+      req.idempotencyKey,
+      `kyc_${randomUUID().slice(0, 8)}`,
+      req.clientReference,
+    ],
   );
   return check;
 }
@@ -74,7 +80,10 @@ async function sendKycRequest(req: {
 // ─── Compliance review queue ─────────────────────────────────────────────────
 
 /** Add the application to the reviewers' queue: one row per application, however often we retry. */
-export async function enqueueForReview(applicationId: string, reason: string): Promise<void> {
+export async function enqueueForReview(
+  applicationId: string,
+  reason: string,
+): Promise<void> {
   const { workflowId } = Context.current().info.workflowExecution!;
   await db().query(
     `INSERT INTO review_queue (application_id, workflow_id, reason, created_at)
@@ -98,7 +107,7 @@ export async function activateAccount(applicationId: string): Promise<string> {
     [applicationId, `acct_${randomUUID().slice(0, 8)}`],
   );
   const [account] = await db().query<{ account_id: string }>(
-    'SELECT account_id FROM accounts WHERE application_id = $1',
+    "SELECT account_id FROM accounts WHERE application_id = $1",
     [applicationId],
   );
   return account.account_id;
